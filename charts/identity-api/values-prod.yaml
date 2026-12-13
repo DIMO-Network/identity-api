@@ -29,24 +29,6 @@ env:
   DEV_LICENSE_ADDR: '0x9A9D2E717bB005B240094ba761Ff074d392C7C85'
   STAKING_ADDR: '0xB4538A8D6AFab2849Ef78D08D49Dc1cc5AC2eD83'
   FETCH_API_GRPC_ADDR: fetch-api-prod:8086
-ingress:
-  enabled: true
-  className: nginx
-  annotations:
-    # Traefik sends to the Service cluster IP (as nginx did), so Linkerd balances and applies the Service retry annotations.
-    nginx.ingress.kubernetes.io/service-upstream: "true"
-    nginx.ingress.kubernetes.io/auth-tls-secret: ingress/cf-origin-ca
-    nginx.ingress.kubernetes.io/auth-tls-verify-client: 'on'
-    nginx.ingress.kubernetes.io/enable-cors: 'true'
-    nginx.ingress.kubernetes.io/cors-allow-origin: '*'
-    nginx.ingress.kubernetes.io/cors-allow-credentials: "false"
-    external-dns.alpha.kubernetes.io/hostname: identity-api.dimo.zone
-  hosts:
-    - host: identity-api.dimo.zone
-      paths:
-        - path: /
-          pathType: ImplementationSpecific
-  tls: []
 resources:
   limits:
     cpu: 1
@@ -67,7 +49,7 @@ podDisruptionBudget:
 kafka:
   clusterName: kafka-prod-dimo-kafka
 
-# Public entry on the shared Gateway (templates/httproute.yaml); the Ingress stays until the switch.
+# Public entry on the shared Gateway (templates/httproute.yaml).
 route:
   enabled: true
   hostnames:
