@@ -66,3 +66,16 @@ podDisruptionBudget:
   minAvailable: 1
 kafka:
   clusterName: kafka-prod-dimo-kafka
+
+# Public entry on the shared Gateway (templates/httproute.yaml); the Ingress stays until the switch.
+route:
+  enabled: true
+  hostnames:
+  - identity-api.dimo.zone
+  paths:
+  - path: /
+    type: PathPrefix
+  cors:
+    allowOrigins:
+    - '*'
+    allowCredentials: false
