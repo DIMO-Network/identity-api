@@ -58,6 +58,11 @@ env:
   FETCH_API_GRPC_ADDR: fetch-api-dev:8086
 service:
   type: ClusterIP
+  # Linkerd retries for meshed callers of this Service: only 502-504 (the request mostly never reached the app),
+  # at most 1 retry, no per-try timeout (long queries stay intact). Linkerd has no retry budget, so keep the limit low.
+  annotations:
+    retry.linkerd.io/http: gateway-error
+    retry.linkerd.io/limit: "1"
   ports:
     mon-http:
       port: 8888
@@ -78,6 +83,8 @@ ingress:
   enabled: true
   className: nginx
   annotations:
+    # Traefik sends to the Service cluster IP (as nginx did), so Linkerd balances and applies the Service retry annotations.
+    nginx.ingress.kubernetes.io/service-upstream: "true"
     nginx.ingress.kubernetes.io/auth-tls-secret: ingress/cf-origin-ca
     nginx.ingress.kubernetes.io/auth-tls-verify-client: 'on'
     nginx.ingress.kubernetes.io/enable-cors: 'true'
