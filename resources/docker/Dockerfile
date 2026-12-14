@@ -1,13 +1,11 @@
 FROM golang:1.27 AS build
 
-RUN useradd -u 10001 dimo
-
 WORKDIR /build
 COPY . ./
 
 RUN make build
 
-FROM gcr.io/distroless/static AS final
+FROM gcr.io/distroless/static-debian13:nonroot AS final
 
 LABEL maintainer="DIMO <hello@dimo.zone>"
 
