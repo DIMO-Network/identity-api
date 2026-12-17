@@ -27,6 +27,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           file: ./resources/docker/Dockerfile
           push: true
           tags: dimozone/identity-api:${{ steps.slug.outputs.sha7 }}, dimozone/identity-api:latest
