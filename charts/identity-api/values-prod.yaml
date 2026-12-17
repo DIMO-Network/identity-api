@@ -2,7 +2,7 @@ replicaCount: 2
 image:
   repository: dimozone/identity-api
   pullPolicy: IfNotPresent
-  tag: 0.6.11
+  tag: 0.6.12
 cronJob:
   enabled: false
   schedule: 0 0 * * 0
@@ -59,7 +59,6 @@ route:
     allowOrigins:
       - '*'
     allowCredentials: false
-  # Per-client (Cf-Connecting-Ip) budget per Traefik pod; over it gets 429 + Retry-After (templates/httproute.yaml).
   rateLimit:
     average: 100
     burst: 300
