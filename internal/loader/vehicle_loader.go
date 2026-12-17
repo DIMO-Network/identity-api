@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/repositories/vehicle"
 	"github.com/DIMO-Network/identity-api/models"
 	"github.com/graph-gophers/dataloader/v7"
@@ -77,7 +78,7 @@ func (v *VehicleLoader) BatchGetVehicleByID(ctx context.Context, vehicleIDs []in
 				Error: retErr,
 			}
 		} else {
-			results[i] = &dataloader.Result[*model.Vehicle]{Error: fmt.Errorf("no vehicle with id %d", k)}
+			results[i] = &dataloader.Result[*model.Vehicle]{Error: apierr.NotFoundError{Msg: fmt.Sprintf("no vehicle with id %d", k)}}
 		}
 	}
 

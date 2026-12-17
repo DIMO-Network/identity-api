@@ -12,13 +12,13 @@ import (
 
 	"github.com/DIMO-Network/cloudevent"
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
 	"github.com/aarondl/sqlboiler/v4/queries/qm"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 type Repository struct {
@@ -183,7 +183,7 @@ func (r *Repository) GetConnections(ctx context.Context, first *int, after *stri
 
 func (r *Repository) GetConnection(ctx context.Context, by gmodel.ConnectionBy) (*gmodel.Connection, error) {
 	if base.CountTrue(by.Name != nil, by.Address != nil, by.TokenID != nil, by.TokenDID != nil) != 1 {
-		return nil, gqlerror.Errorf("must specify exactly one of `name`, `address`, `tokenId`, or `tokenDID`")
+		return nil, apierr.BadInput("must specify exactly one of `name`, `address`, `tokenId`, or `tokenDID`")
 	}
 
 	var mod qm.QueryMod
@@ -203,25 +203,25 @@ func (r *Repository) GetConnection(ctx context.Context, by gmodel.ConnectionBy) 
 	case by.TokenID != nil:
 		id, err := helpers.ConvertTokenIDToID(by.TokenID)
 		if err != nil {
-			return nil, err
+			return nil, apierr.BadInputf("invalid `tokenId`: %v", err)
 		}
 
 		mod = models.ConnectionWhere.ID.EQ(id)
 	case by.TokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*by.TokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding token did: %w", err)
+			return nil, apierr.BadInputf("error decoding token did: %v", err)
 		}
 		if did.ChainID != r.chainID {
-			return nil, fmt.Errorf("unknown chain id %d in token did", did.ChainID)
+			return nil, apierr.BadInputf("unknown chain id %d in token did", did.ChainID)
 		}
 		if did.ContractAddress != r.contractAddress {
-			return nil, fmt.Errorf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
+			return nil, apierr.BadInputf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
 		}
 
 		id, err := helpers.ConvertTokenIDToID(did.TokenID)
 		if err != nil {
-			return nil, err
+			return nil, apierr.BadInputf("invalid token id in token did: %v", err)
 		}
 
 		mod = models.ConnectionWhere.ID.EQ(id)

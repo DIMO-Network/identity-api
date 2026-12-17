@@ -10,13 +10,13 @@ import (
 	"time"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
 	"github.com/aarondl/sqlboiler/v4/queries/qm"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 type Repository struct {
@@ -172,7 +172,7 @@ func (r *Repository) GetTemplates(ctx context.Context, first *int, after *string
 
 func (r *Repository) GetTemplate(ctx context.Context, by model.TemplateBy) (*model.Template, error) {
 	if base.CountTrue(by.TokenID != nil, by.Cid != nil) != 1 {
-		return nil, gqlerror.Errorf("must specify exactly one of `TokenID` or `Cid`")
+		return nil, apierr.BadInput("must specify exactly one of `TokenID` or `Cid`")
 	}
 
 	var mod qm.QueryMod
@@ -181,7 +181,7 @@ func (r *Repository) GetTemplate(ctx context.Context, by model.TemplateBy) (*mod
 	case by.TokenID != nil:
 		id, err := helpers.ConvertTokenIDToID(by.TokenID)
 		if err != nil {
-			return nil, err
+			return nil, apierr.BadInputf("invalid `tokenId`: %v", err)
 		}
 
 		mod = models.TemplateWhere.ID.EQ(id)

@@ -215,5 +215,7 @@ func NewDefaultServer(es graphql.ExecutableSchema) *handler.Server {
 		Cache: lru.New[string](100),
 	})
 
+	ApplyErrorPolicy(srv)
+
 	return srv
 }

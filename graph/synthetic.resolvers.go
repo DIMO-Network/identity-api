@@ -27,6 +27,8 @@ func (r *queryResolver) SyntheticDevice(ctx context.Context, by model.SyntheticD
 				msg = fmt.Sprintf("No synthetic device with address %s.", *by.Address)
 			} else if by.TokenID != nil {
 				msg = fmt.Sprintf("No synthetic device with token id %d.", *by.TokenID)
+			} else if by.TokenDID != nil {
+				msg = fmt.Sprintf("No synthetic device with DID %q.", *by.TokenDID)
 			}
 			return nil, graphql.ErrorOnPath(ctx, &gqlerror.Error{
 				Message: msg,

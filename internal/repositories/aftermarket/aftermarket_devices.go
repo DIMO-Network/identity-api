@@ -3,6 +3,8 @@ package aftermarket
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/url"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/DIMO-Network/cloudevent"
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
@@ -126,12 +129,12 @@ func (r *Repository) GetAftermarketDevices(ctx context.Context, first *int, afte
 	for i, da := range all {
 		imageURL, err := GetAftermarketDeviceImageURL(r.Settings.BaseImageURL, da.ID)
 		if err != nil {
-			errList = append(errList, gqlerror.Errorf("error getting aftermarket device image url: %v", err))
+			errList = append(errList, apierr.Internal(fmt.Errorf("error getting aftermarket device image url: %w", err)))
 			continue
 		}
 		ga, err := r.ToAPI(da, imageURL)
 		if err != nil {
-			errList = append(errList, gqlerror.Errorf("error converting aftermarket device to API: %v", err))
+			errList = append(errList, apierr.Internal(fmt.Errorf("error converting aftermarket device to API: %w", err)))
 			continue
 		}
 
@@ -172,7 +175,7 @@ func (r *Repository) GetAftermarketDevices(ctx context.Context, first *int, afte
 
 func (r *Repository) GetAftermarketDevice(ctx context.Context, by gmodel.AftermarketDeviceBy) (*gmodel.AftermarketDevice, error) {
 	if base.CountTrue(by.Address != nil, by.TokenID != nil, by.TokenDID != nil, by.Serial != nil, by.Imei != nil, by.DevEui != nil) != 1 {
-		return nil, gqlerror.Errorf("Pass in exactly one of `address`, `tokenId`, `tokenDID`, `serial`, `imei` or `devEUI`.")
+		return nil, apierr.BadInput("Pass in exactly one of `address`, `tokenId`, `tokenDID`, `serial`, `imei` or `devEUI`.")
 	}
 
 	var qm qm.QueryMod
@@ -185,16 +188,16 @@ func (r *Repository) GetAftermarketDevice(ctx context.Context, by gmodel.Afterma
 	case by.TokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*by.TokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding token did: %w", err)
+			return nil, apierr.BadInputf("error decoding token did: %v", err)
 		}
 		if did.ChainID != r.chainID {
-			return nil, fmt.Errorf("unknown chain id %d in token did", did.ChainID)
+			return nil, apierr.BadInputf("unknown chain id %d in token did", did.ChainID)
 		}
 		if did.ContractAddress != r.contractAddress {
-			return nil, fmt.Errorf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
+			return nil, apierr.BadInputf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
 		}
 		if !did.TokenID.IsInt64() {
-			return nil, fmt.Errorf("token id is too large")
+			return nil, apierr.BadInput("token id is too large")
 		}
 		qm = models.AftermarketDeviceWhere.ID.EQ(int(did.TokenID.Int64()))
 	case by.Serial != nil:
@@ -204,11 +207,14 @@ func (r *Repository) GetAftermarketDevice(ctx context.Context, by gmodel.Afterma
 	case by.DevEui != nil:
 		qm = models.AftermarketDeviceWhere.DevEui.EQ(null.StringFrom(*by.DevEui))
 	default:
-		return nil, fmt.Errorf("invalid filter")
+		return nil, apierr.BadInput("invalid filter")
 	}
 
 	ad, err := models.AftermarketDevices(qm).One(ctx, r.PDB.DBS().Reader)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apierr.NotFound("No aftermarket device matches the given filter.")
+		}
 		return nil, err
 	}
 
@@ -281,7 +287,7 @@ func (r *Repository) GetAftermarketDevicesForManufacturer(ctx context.Context, o
 	if filterBy != nil {
 		if filterBy.ManufacturerID != nil {
 			if filterBy.ManufacturerID != &obj.TokenID {
-				return nil, gqlerror.Errorf("Aftermarket device filter must be consistent with manufacturer query.")
+				return nil, apierr.BadInput("Aftermarket device filter must be consistent with manufacturer query.")
 			}
 		}
 		filterBy.ManufacturerID = &obj.TokenID

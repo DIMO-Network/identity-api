@@ -12,6 +12,7 @@ import (
 
 	"github.com/DIMO-Network/cloudevent"
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
@@ -80,7 +81,7 @@ func (r *Repository) ToAPI(sd *models.SyntheticDevice) (*gmodel.SyntheticDevice,
 // GetSyntheticDevice Device retrieves a synthetic device by either its address or tokenID from the database.
 func (r *Repository) GetSyntheticDevice(ctx context.Context, by gmodel.SyntheticDeviceBy) (*gmodel.SyntheticDevice, error) {
 	if base.CountTrue(by.Address != nil, by.TokenID != nil, by.TokenDID != nil) != 1 {
-		return nil, gqlerror.Errorf("Pass in exactly one of `address`, `tokenId`, or `tokenDID`.")
+		return nil, apierr.BadInput("Pass in exactly one of `address`, `tokenId`, or `tokenDID`.")
 	}
 
 	var mod qm.QueryMod
@@ -93,16 +94,16 @@ func (r *Repository) GetSyntheticDevice(ctx context.Context, by gmodel.Synthetic
 	case by.TokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*by.TokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding token did: %w", err)
+			return nil, apierr.BadInputf("error decoding token did: %v", err)
 		}
 		if did.ChainID != r.chainID {
-			return nil, fmt.Errorf("unknown chain id %d in token did", did.ChainID)
+			return nil, apierr.BadInputf("unknown chain id %d in token did", did.ChainID)
 		}
 		if did.ContractAddress != r.contractAddress {
-			return nil, fmt.Errorf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
+			return nil, apierr.BadInputf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
 		}
 		if !did.TokenID.IsInt64() {
-			return nil, fmt.Errorf("token id is too large")
+			return nil, apierr.BadInput("token id is too large")
 		}
 		mod = models.SyntheticDeviceWhere.ID.EQ(int(did.TokenID.Int64()))
 	}
@@ -112,8 +113,7 @@ func (r *Repository) GetSyntheticDevice(ctx context.Context, by gmodel.Synthetic
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, repositories.ErrNotFound
 		}
-		r.Log.Error().Err(err).Msg("Failed to find synthetic device.")
-		return nil, base.InternalError
+		return nil, apierr.Internal(fmt.Errorf("failed to find synthetic device: %w", err))
 	}
 
 	return r.ToAPI(synth)
@@ -123,21 +123,20 @@ func (r *Repository) GetSyntheticDevice(ctx context.Context, by gmodel.Synthetic
 func (r *Repository) GetSyntheticDevices(ctx context.Context, first *int, last *int, after *string, before *string, filterBy *gmodel.SyntheticDevicesFilter) (*gmodel.SyntheticDeviceConnection, error) {
 	limit, err := helpers.ValidateFirstLast(first, last, base.MaxPageSize)
 	if err != nil {
-		return nil, fmt.Errorf("invalid first/last argument: %w", err)
+		return nil, err
 	}
 
 	var totalCount int64
 	queryMods := queryModsFromFilters(filterBy)
 	totalCount, err = models.SyntheticDevices(queryMods...).Count(ctx, r.PDB.DBS().Reader)
 	if err != nil {
-		r.Log.Err(err).Msg("failed to get synthetic device count")
-		return nil, base.InternalError
+		return nil, apierr.Internal(fmt.Errorf("failed to get synthetic device count: %w", err))
 	}
 
 	if after != nil {
 		afterID, err := helpers.CursorToID(*after)
 		if err != nil {
-			return nil, fmt.Errorf("invalid after cursor: %w", err)
+			return nil, err
 		}
 		queryMods = append(queryMods, models.SyntheticDeviceWhere.ID.LT(afterID))
 	}
@@ -145,7 +144,7 @@ func (r *Repository) GetSyntheticDevices(ctx context.Context, first *int, last *
 	if before != nil {
 		beforeID, err := helpers.CursorToID(*before)
 		if err != nil {
-			return nil, fmt.Errorf("invalid before cursor: %w", err)
+			return nil, err
 		}
 		queryMods = append(queryMods, models.SyntheticDeviceWhere.ID.GT(beforeID))
 	}
@@ -163,8 +162,7 @@ func (r *Repository) GetSyntheticDevices(ctx context.Context, first *int, last *
 
 	all, err := models.SyntheticDevices(queryMods...).All(ctx, r.PDB.DBS().Reader)
 	if err != nil {
-		r.Log.Err(err).Msg("failed to get synthetic devices")
-		return nil, base.InternalError
+		return nil, apierr.Internal(fmt.Errorf("failed to get synthetic devices: %w", err))
 	}
 
 	// We assume that cursors come from real elements.
@@ -223,7 +221,7 @@ func (r *Repository) createSyntheticDevicesResponse(totalCount int64, syntheticD
 	for i, synth := range syntheticDevices {
 		synthAPI, err := r.ToAPI(synth)
 		if err != nil {
-			errList = append(errList, gqlerror.Errorf("failed to convert synthetic device to API: %v", err))
+			errList = append(errList, apierr.Internal(fmt.Errorf("failed to convert synthetic device to API: %w", err)))
 			continue
 		}
 		edges[i] = &gmodel.SyntheticDeviceEdge{

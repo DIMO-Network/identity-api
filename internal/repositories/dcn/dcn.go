@@ -2,6 +2,7 @@ package dcn
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math/big"
@@ -10,12 +11,14 @@ import (
 
 	"github.com/DIMO-Network/cloudevent"
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
 	"github.com/aarondl/null/v8"
 	"github.com/aarondl/sqlboiler/v4/queries/qm"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
@@ -71,7 +74,7 @@ func (r *Repository) ToAPI(d *models.DCN) (*gmodel.Dcn, error) {
 
 func (r *Repository) GetDCN(ctx context.Context, by gmodel.DCNBy) (*gmodel.Dcn, error) {
 	if base.CountTrue(len(by.Node) != 0, by.Name != nil, by.TokenDID != nil) != 1 {
-		return nil, gqlerror.Errorf("Provide exactly one of `name`, `node`, or `tokenDID`.")
+		return nil, apierr.BadInput("Provide exactly one of `name`, `node`, or `tokenDID`.")
 	}
 
 	switch {
@@ -82,33 +85,36 @@ func (r *Repository) GetDCN(ctx context.Context, by gmodel.DCNBy) (*gmodel.Dcn, 
 	case by.TokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*by.TokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding token did: %w", err)
+			return nil, apierr.BadInputf("error decoding token did: %v", err)
 		}
 		if did.ChainID != r.chainID {
-			return nil, fmt.Errorf("unknown chain id %d in token did", did.ChainID)
+			return nil, apierr.BadInputf("unknown chain id %d in token did", did.ChainID)
 		}
 		if did.ContractAddress != r.contractAddress {
-			return nil, fmt.Errorf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
+			return nil, apierr.BadInputf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
 		}
 		id, err := helpers.ConvertTokenIDToID(did.TokenID)
 		if err != nil {
-			return nil, fmt.Errorf("error converting token id to id: %w", err)
+			return nil, apierr.BadInputf("invalid token id in token did: %v", err)
 		}
 		return r.GetDCNByNode(ctx, id)
 	default:
-		return nil, fmt.Errorf("invalid filter")
+		return nil, apierr.BadInput("invalid filter")
 	}
 }
 
 func (r *Repository) GetDCNByNode(ctx context.Context, node []byte) (*gmodel.Dcn, error) {
 	if len(node) != common.HashLength {
-		return nil, errors.New("`node` must be 32 bytes long")
+		return nil, apierr.BadInput("`node` must be 32 bytes long")
 	}
 
 	dcn, err := models.DCNS(
 		models.DCNWhere.Node.EQ(node),
 	).One(ctx, r.PDB.DBS().Reader)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apierr.NotFoundf("No DCN with node %s.", hexutil.Encode(node))
+		}
 		return nil, err
 	}
 
@@ -120,6 +126,9 @@ func (r *Repository) GetDCNByName(ctx context.Context, name string) (*gmodel.Dcn
 		models.DCNWhere.Name.EQ(null.StringFrom(name)),
 	).One(ctx, r.PDB.DBS().Reader)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apierr.NotFoundf("No DCN with name %q.", name)
+		}
 		return nil, err
 	}
 
@@ -203,7 +212,7 @@ func (r *Repository) GetDCNs(ctx context.Context, first *int, after *string, las
 		}
 		apiDCN, err := r.ToAPI(dcn)
 		if err != nil {
-			errList = append(errList, gqlerror.Errorf("error converting dcn to api: %v", err))
+			errList = append(errList, apierr.Internal(fmt.Errorf("error converting dcn to api: %w", err)))
 			continue
 		}
 		edges[i] = &gmodel.DCNEdge{
