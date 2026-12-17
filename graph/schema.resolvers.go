@@ -7,11 +7,10 @@ package graph
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"math/big"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/repositories/aftermarket"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/internal/repositories/dcn"
@@ -24,7 +23,7 @@ import (
 func (r *queryResolver) Node(ctx context.Context, id string) (model.Node, error) {
 	prefix, objID, err := base.DecodeGlobalTokenID(id)
 	if err != nil {
-		return nil, fmt.Errorf("could not decode global id: %w", err)
+		return nil, apierr.BadInput("could not decode global id")
 	}
 	switch prefix {
 	case vehicle.TokenPrefix:
@@ -39,7 +38,7 @@ func (r *queryResolver) Node(ctx context.Context, id string) (model.Node, error)
 	case synthetic.TokenPrefix:
 		return r.synthetic.GetSyntheticDevice(ctx, model.SyntheticDeviceBy{TokenID: &objID})
 	default:
-		return nil, errors.New("unrecognized global id") // TODO(elffs): Fix.
+		return nil, apierr.BadInput("unrecognized global id")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/DIMO-Network/cloudevent"
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
@@ -67,7 +68,7 @@ func (r *Repository) createVehiclesResponse(totalCount int64, vehicles models.Ve
 			imageURI, err = DefaultImageURI(r.Settings.BaseImageURL, dv.ID)
 			if err != nil {
 				wErr := fmt.Errorf("error getting vehicle image url: %w", err)
-				errList = append(errList, gqlerror.Wrap(wErr))
+				errList = append(errList, apierr.Internal(wErr))
 				continue
 			}
 		}
@@ -75,13 +76,13 @@ func (r *Repository) createVehiclesResponse(totalCount int64, vehicles models.Ve
 		dataURI, err := GetVehicleDataURI(r.Settings.BaseVehicleDataURI, dv.ID)
 		if err != nil {
 			wErr := fmt.Errorf("error getting vehicle data uri: %w", err)
-			errList = append(errList, gqlerror.Wrap(wErr))
+			errList = append(errList, apierr.Internal(wErr))
 			continue
 		}
 		gv, err := r.ToAPI(dv, imageURI, dataURI)
 		if err != nil {
 			wErr := fmt.Errorf("error converting vehicle to API: %w", err)
-			errList = append(errList, gqlerror.Wrap(wErr))
+			errList = append(errList, apierr.Internal(wErr))
 			continue
 		}
 		edges[i] = &gmodel.VehicleEdge{
@@ -199,7 +200,7 @@ func (r *Repository) GetVehicles(ctx context.Context, first *int, after *string,
 
 func (r *Repository) GetVehicle(ctx context.Context, tokenID *int, tokenDID *string) (*gmodel.Vehicle, error) {
 	if base.CountTrue(tokenID != nil, tokenDID != nil) != 1 {
-		return nil, fmt.Errorf("provide exactly one of `tokenID` or `tokenDID`")
+		return nil, apierr.BadInput("provide exactly one of `tokenID` or `tokenDID`")
 	}
 
 	var id int
@@ -209,14 +210,14 @@ func (r *Repository) GetVehicle(ctx context.Context, tokenID *int, tokenDID *str
 	case tokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*tokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding tokenDID: %w", err)
+			return nil, apierr.BadInputf("error decoding tokenDID: %v", err)
 		}
 		if !did.TokenID.IsInt64() {
-			return nil, fmt.Errorf("token id is too large")
+			return nil, apierr.BadInput("token id is too large")
 		}
 		id = int(did.TokenID.Int64())
 	default:
-		return nil, fmt.Errorf("invalid filter")
+		return nil, apierr.BadInput("invalid filter")
 	}
 	v, err := models.FindVehicle(ctx, r.PDB.DBS().Reader, id)
 	if err != nil {
@@ -233,8 +234,7 @@ func (r *Repository) GetVehicle(ctx context.Context, tokenID *int, tokenDID *str
 		var err error
 		imageURI, err = DefaultImageURI(r.Settings.BaseImageURL, v.ID)
 		if err != nil {
-			wErr := fmt.Errorf("error getting vehicle image url: %w", err)
-			return nil, gqlerror.Wrap(wErr)
+			return nil, fmt.Errorf("error getting vehicle image url: %w", err)
 		}
 	}
 

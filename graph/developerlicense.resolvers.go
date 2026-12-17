@@ -47,6 +47,8 @@ func (r *queryResolver) DeveloperLicense(ctx context.Context, by model.Developer
 				msg += fmt.Sprintf("client id %s.", *by.ClientID)
 			case by.Alias != nil:
 				msg += fmt.Sprintf("alias %q.", *by.Alias)
+			case by.TokenDID != nil:
+				msg += fmt.Sprintf("DID %q.", *by.TokenDID)
 			}
 
 			return nil, graphql.ErrorOnPath(ctx, &gqlerror.Error{

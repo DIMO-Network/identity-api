@@ -7,13 +7,25 @@ package graph
 
 import (
 	"context"
+	"errors"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
+	"github.com/DIMO-Network/identity-api/internal/repositories"
 )
 
 // Template is the resolver for the template field.
 func (r *queryResolver) Template(ctx context.Context, by model.TemplateBy) (*model.Template, error) {
-	return r.template.GetTemplate(ctx, by)
+	t, err := r.template.GetTemplate(ctx, by)
+	if errors.Is(err, repositories.ErrNotFound) {
+		if by.TokenID != nil {
+			return nil, apierr.NotFoundf("No template with token id %s.", by.TokenID)
+		}
+		if by.Cid != nil {
+			return nil, apierr.NotFoundf("No template with CID %q.", *by.Cid)
+		}
+	}
+	return t, err
 }
 
 // Templates is the resolver for the templates field.

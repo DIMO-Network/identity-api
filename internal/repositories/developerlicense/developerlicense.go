@@ -13,9 +13,9 @@ import (
 	"github.com/aarondl/null/v8"
 	"github.com/aarondl/sqlboiler/v4/queries/qm"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
@@ -453,7 +453,7 @@ func (r *Repository) GetRedirectURIsForLicense(ctx context.Context, obj *gmodel.
 
 func (r *Repository) GetLicense(ctx context.Context, by gmodel.DeveloperLicenseBy) (*gmodel.DeveloperLicense, error) {
 	if base.CountTrue(by.ClientID != nil, by.Alias != nil, by.TokenID != nil, by.TokenDID != nil) != 1 {
-		return nil, gqlerror.Errorf("must specify exactly one of `clientId`, `alias`, `tokenId`, or `tokenDID`")
+		return nil, apierr.BadInput("must specify exactly one of `clientId`, `alias`, `tokenId`, or `tokenDID`")
 	}
 
 	var mod qm.QueryMod
@@ -468,20 +468,20 @@ func (r *Repository) GetLicense(ctx context.Context, by gmodel.DeveloperLicenseB
 	case by.TokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*by.TokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding token did: %w", err)
+			return nil, apierr.BadInputf("error decoding token did: %v", err)
 		}
 		if did.ChainID != r.chainID {
-			return nil, fmt.Errorf("unknown chain id %d in token did", did.ChainID)
+			return nil, apierr.BadInputf("unknown chain id %d in token did", did.ChainID)
 		}
 		if did.ContractAddress != r.contractAddress {
-			return nil, fmt.Errorf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
+			return nil, apierr.BadInputf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
 		}
 		if !did.TokenID.IsInt64() {
-			return nil, fmt.Errorf("token id is too large")
+			return nil, apierr.BadInput("token id is too large")
 		}
 		mod = models.DeveloperLicenseWhere.ID.EQ(int(did.TokenID.Int64()))
 	default:
-		return nil, fmt.Errorf("invalid filter")
+		return nil, apierr.BadInput("invalid filter")
 	}
 
 	dl, err := models.DeveloperLicenses(mod).One(ctx, r.PDB.DBS().Reader)
