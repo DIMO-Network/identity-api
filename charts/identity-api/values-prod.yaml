@@ -22,6 +22,9 @@ env:
   BASE_IMAGE_URL: https://assets.dimo.xyz/
   BASE_VEHICLE_DATA_URI: https://device-data-api.dimo.zone/v2/vehicles/
   DEFINITIONS_CATALOG_URL: https://definitions.dimo.org
+  # GraphQL operation cost cap (graph.ComplexityLimit); 0 = measure only.
+  # Measuring first: set from identity_api_query_complexity once prod data is in.
+  MAX_QUERY_COMPLEXITY: '0'
   DEFINITIONS_MIN_COUNT: '15000'
   DEFINITIONS_MAX_STALENESS: 24h
   DEFINITIONS_MAX_BUILD_AGE: 72h

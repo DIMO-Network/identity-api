@@ -92,13 +92,14 @@ func main() {
 	serveMonitoring(strconv.Itoa(settings.MonPort), &logger)
 
 	es := graph.NewExecutableSchema(cfg)
-	s := newDefaultServer(es)
+	complexityLimit := graph.ComplexityLimit{Max: settings.MaxQueryComplexity}
+	s := newDefaultServer(es, complexityLimit)
 
 	// The GraphQL error presenter logs through zerolog.Ctx, so the request
 	// context carries the logger on both entry points.
 	srv := withLogger(&logger, loader.Middleware(dbs, s, settings, &repoLogger))
 
-	mcpHandler, err := mcpserver.New(graph.NewMCPExecutor(es), "DIMO Identity", "0.1.0", "identity",
+	mcpHandler, err := mcpserver.New(graph.NewMCPExecutor(es, complexityLimit), "DIMO Identity", "0.1.0", "identity",
 		mcpserver.WithTools(graph.MCPTools),
 		mcpserver.WithCondensedSchema(graph.CondensedSchema),
 	)
@@ -154,7 +155,7 @@ func serveMonitoring(port string, logger *zerolog.Logger) *fiber.App {
 	return monApp
 }
 
-func newDefaultServer(es graphql.ExecutableSchema) *handler.Server {
+func newDefaultServer(es graphql.ExecutableSchema, exts ...graphql.HandlerExtension) *handler.Server {
 	srv := handler.New(es)
 
 	// The schema has no subscriptions and no Upload scalar, so there is no
@@ -166,6 +167,9 @@ func newDefaultServer(es graphql.ExecutableSchema) *handler.Server {
 	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 
 	srv.Use(extension.Introspection{})
+	for _, ext := range exts {
+		srv.Use(ext)
+	}
 	srv.Use(extension.AutomaticPersistedQuery{
 		Cache: lru.New[string](100),
 	})
