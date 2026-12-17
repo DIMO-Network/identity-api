@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,10 +24,12 @@ import (
 )
 
 type testVehicleDefinitionFetcher struct {
-	docs map[string]*services.DeviceDefinitionDoc
+	docs  map[string]*services.DeviceDefinitionDoc
+	calls *atomic.Int64
 }
 
 func (t testVehicleDefinitionFetcher) GetVehicleDefinitionDoc(_ context.Context, vehicleDID string) (*services.DeviceDefinitionDoc, error) {
+	t.calls.Add(1)
 	return t.docs[vehicleDID], nil
 }
 
@@ -94,7 +97,9 @@ func TestVehicleDefinitionFetchConsistencyAcrossQueryShapes(t *testing.T) {
 		ContractAddress: common.HexToAddress(settings.VehicleNFTAddr),
 		TokenID:         big.NewInt(11),
 	}.String()
+	calls := &atomic.Int64{}
 	fetcher := testVehicleDefinitionFetcher{
+		calls: calls,
 		docs: map[string]*services.DeviceDefinitionDoc{
 			vehicleDID: {
 				ID:    "fetch-definition-id",
@@ -104,8 +109,6 @@ func TestVehicleDefinitionFetchConsistencyAcrossQueryShapes(t *testing.T) {
 			},
 		},
 	}
-	resolver.vehicleDefFetch = fetcher
-
 	c := client.New(loader.MiddlewareWithFetcher(
 		pdb,
 		NewDefaultServer(NewExecutableSchema(Config{Resolvers: resolver})),
@@ -148,4 +151,28 @@ func TestVehicleDefinitionFetchConsistencyAcrossQueryShapes(t *testing.T) {
 	require.Equal(t, "Fetch Ford", *nestedResp.AftermarketDevice.Vehicle.Definition.Make)
 	require.Equal(t, "Fetch Bronco", *nestedResp.AftermarketDevice.Vehicle.Definition.Model)
 	require.Equal(t, 2025, *nestedResp.AftermarketDevice.Vehicle.Definition.Year)
+
+	// Selecting definition costs one fetch-api lookup per vehicle; not selecting it costs none.
+	require.EqualValues(t, 2, calls.Load())
+
+	calls.Store(0)
+	var noDef map[string]any
+	c.MustPost(`{ vehicle(tokenId: 11) { tokenId owner } }`, &noDef)
+	c.MustPost(`{ vehicles(first: 10) { nodes { tokenId owner } } }`, &noDef)
+	c.MustPost(fmt.Sprintf(`{ aftermarketDevice(by: {tokenId: %d}) { vehicle { tokenId } } }`, ad.ID), &noDef)
+	require.Zero(t, calls.Load(), "queries without definition must not call fetch-api")
+
+	var listResp struct {
+		Vehicles struct {
+			Nodes []struct {
+				Definition struct {
+					Make *string `json:"make"`
+				} `json:"definition"`
+			} `json:"nodes"`
+		} `json:"vehicles"`
+	}
+	c.MustPost(`{ vehicles(first: 10) { nodes { definition { make } } } }`, &listResp)
+	require.Len(t, listResp.Vehicles.Nodes, 1)
+	require.Equal(t, "Fetch Ford", *listResp.Vehicles.Nodes[0].Definition.Make)
+	require.EqualValues(t, 1, calls.Load())
 }

@@ -155,6 +155,8 @@ models:
         resolver: true
   Vehicle:
     fields:
+      definition:
+        resolver: true
       manufacturer:
         resolver: true
       aftermarketDevice:

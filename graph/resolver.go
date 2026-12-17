@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
-	"github.com/DIMO-Network/identity-api/internal/loader"
 	"github.com/DIMO-Network/identity-api/internal/repositories/accountsacd"
 	"github.com/DIMO-Network/identity-api/internal/repositories/aftermarket"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
@@ -144,7 +143,6 @@ type Resolver struct {
 	template         TemplateRepository
 	accountsacd      AccountSacdRepository
 	connectionsacd   ConnectionSacdRepository
-	vehicleDefFetch  loader.VehicleDefinitionFetcher
 	// definitionsCatalog is held so StartBackground can warm it at process
 	// start; the device definition repository is what reads from it.
 	definitionsCatalog *services.DefinitionsCatalogService
@@ -179,7 +177,6 @@ func NewResolver(baseRepo *base.Repository) (*Resolver, error) {
 		template:         template.New(baseRepo),
 		accountsacd:      &accountsacd.Repository{Repository: baseRepo},
 		connectionsacd:   &connectionsacd.Repository{Repository: baseRepo},
-		vehicleDefFetch:  loader.NewVehicleDefinitionFetcher(baseRepo.Settings, baseRepo.Log),
 
 		definitionsCatalog: definitionsCatalog,
 		log:                baseRepo.Log,

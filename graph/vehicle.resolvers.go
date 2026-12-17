@@ -39,21 +39,12 @@ func (r *queryResolver) Vehicle(ctx context.Context, tokenID *int, tokenDid *str
 		})
 	}
 
-	if err == nil && v != nil {
-		loader.EnrichVehicleDefinitions(ctx, r.log, r.vehicleDefFetch, []*model.Vehicle{v})
-	}
-
 	return v, err
 }
 
 // Vehicles is the resolver for the vehicles field.
 func (r *queryResolver) Vehicles(ctx context.Context, first *int, after *string, last *int, before *string, filterBy *model.VehiclesFilter) (*model.VehicleConnection, error) {
-	conn, err := r.vehicle.GetVehicles(ctx, first, after, last, before, filterBy)
-	if err == nil && conn != nil {
-		loader.EnrichVehicleDefinitions(ctx, r.log, r.vehicleDefFetch, conn.Nodes)
-	}
-
-	return conn, err
+	return r.vehicle.GetVehicles(ctx, first, after, last, before, filterBy)
 }
 
 // Manufacturer is the resolver for the manufacturer field.
@@ -84,6 +75,13 @@ func (r *vehicleResolver) Sacd(ctx context.Context, obj *model.Vehicle, grantee 
 // SyntheticDevice is the resolver for the syntheticDevice field.
 func (r *vehicleResolver) SyntheticDevice(ctx context.Context, obj *model.Vehicle) (*model.SyntheticDevice, error) {
 	return loader.GetSyntheticDeviceByVehicleID(ctx, obj.TokenID)
+}
+
+// Definition is the resolver for the definition field.
+func (r *vehicleResolver) Definition(ctx context.Context, obj *model.Vehicle) (*model.Definition, error) {
+	// The fetch-api device definition document, when there is one, takes precedence over the
+	// DB values. Looked up only here, so queries that don't select definition skip fetch-api.
+	return loader.OverlayVehicleDefinition(obj.Definition, loader.GetVehicleDefinitionDoc(ctx, obj.TokenDID)), nil
 }
 
 // Dcn is the resolver for the dcn field.
