@@ -33,8 +33,8 @@ var maskRawErrors = errorhandler.MaskRawErrors{PassThrough: []errorhandler.PassT
 // passThroughNotFound codes apierr.NotFoundError and repositories.ErrNotFound
 // as NOT_FOUND, built fresh on every use. Resolvers that know what was looked
 // up turn ErrNotFound into a more specific message first; this covers the
-// rest (Node, for one). The errorhandler constructors are not used because
-// they mark every code with reason "Internal Server Error".
+// rest (Node, for one). It is built with apierr, like every other coded error
+// here, so it carries no "reason" extension.
 func passThroughNotFound(_ context.Context, err error) (*gqlerror.Error, bool) {
 	var coded *gqlerror.Error
 	var nf apierr.NotFoundError
