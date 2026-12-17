@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
+	"github.com/DIMO-Network/identity-api/graph/model"
 	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
@@ -21,6 +23,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"go.uber.org/mock/gomock"
 )
 
@@ -103,6 +106,51 @@ func TestErrorPolicy(t *testing.T) {
 				for _, secret := range []string{"identity-db", "password", "pq:", "SELECT", "identity_api"} {
 					assert.NotContains(t, string(raw), secret)
 				}
+			})
+
+			// gqlgen's own wrappers (graphql.ErrorOnPath, gqlerror.Wrap) turn a
+			// raw error into an uncoded *gqlerror.Error whose message is the
+			// raw text. server-garage v0.6.0 passed those through verbatim.
+			t.Run("raw error via ErrorOnPath in a list resolver is masked", func(t *testing.T) {
+				mockVehicle.EXPECT().GetVehicles(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(ctx context.Context, _ *int, _ *string, _ *int, _ *string, _ *model.VehiclesFilter) (*model.VehicleConnection, error) {
+						return nil, graphql.ErrorOnPath(ctx, fmt.Errorf("failed to count vehicles: %w", errSecretDB))
+					})
+
+				raw := mocked[name](t, `{vehicles(first: 10) {totalCount}}`)
+				var resp gqlResponse
+				require.NoError(t, json.Unmarshal(raw, &resp), string(raw))
+				require.Len(t, resp.Errors, 1, string(raw))
+				assert.Equal(t, errorhandler.InternalErrorMessage, resp.Errors[0].Message)
+				assert.Equal(t, errorhandler.CodeInternalServerError, resp.Errors[0].Extensions["code"])
+				assert.Equal(t, []any{"vehicles"}, resp.Errors[0].Path)
+				for _, secret := range []string{"identity-db", "password", "pq:", "SELECT", "identity_api", "failed to count"} {
+					assert.NotContains(t, string(raw), secret)
+				}
+			})
+
+			t.Run("uncoded gqlerror.Wrap in a list of errors is masked", func(t *testing.T) {
+				mockVehicle.EXPECT().GetVehicles(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(nil, gqlerror.List{gqlerror.Wrap(errSecretDB)})
+
+				raw := mocked[name](t, `{vehicles(first: 10) {totalCount}}`)
+				msg, code := decodeOneError(t, raw)
+				assert.Equal(t, errorhandler.InternalErrorMessage, msg)
+				assert.Equal(t, errorhandler.CodeInternalServerError, code)
+				for _, secret := range []string{"identity-db", "password", "pq:", "SELECT", "identity_api"} {
+					assert.NotContains(t, string(raw), secret)
+				}
+			})
+
+			t.Run("ErrorOnPath around a not-found error is still NOT_FOUND", func(t *testing.T) {
+				mockVehicle.EXPECT().GetVehicles(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(ctx context.Context, _ *int, _ *string, _ *int, _ *string, _ *model.VehiclesFilter) (*model.VehicleConnection, error) {
+						return nil, graphql.ErrorOnPath(ctx, apierr.NotFoundError{Msg: "no vehicles for owner"})
+					})
+
+				msg, code := decodeOneError(t, mocked[name](t, `{vehicles(first: 10) {totalCount}}`))
+				assert.Equal(t, "no vehicles for owner", msg)
+				assert.Equal(t, errorhandler.CodeNotFound, code)
 			})
 
 			t.Run("invalid first/last is a coded input error", func(t *testing.T) {
