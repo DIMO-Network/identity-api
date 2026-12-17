@@ -44,6 +44,8 @@ func (r *queryResolver) Connection(ctx context.Context, by model.ConnectionBy) (
 			msg += fmt.Sprintf("token id %d.", by.TokenID)
 		case by.Address != nil:
 			msg += fmt.Sprintf("address %s.", by.Address.Hex())
+		case by.TokenDID != nil:
+			msg += fmt.Sprintf("DID %q.", *by.TokenDID)
 		}
 		return nil, graphql.ErrorOnPath(ctx, &gqlerror.Error{
 			Message: msg,

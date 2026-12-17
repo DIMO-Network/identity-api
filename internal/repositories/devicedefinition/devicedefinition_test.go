@@ -16,11 +16,13 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/internal/services"
 	"github.com/DIMO-Network/identity-api/models"
+	"github.com/DIMO-Network/server-garage/pkg/gql/errorhandler"
 	"github.com/aarondl/sqlboiler/v4/boil"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 const migrationsDir = "../../../migrations"
@@ -283,14 +285,17 @@ func Test_GetDeviceDefinition_Query(t *testing.T) {
 
 	// A definition the catalog genuinely lacks still gets the not-found
 	// answer, whether or not its manufacturer resolves.
+	var gqlErr *gqlerror.Error
 	_, err = adController.GetDeviceDefinition(ctx, model.DeviceDefinitionBy{ID: "alfa-romeo_nope_1999"})
-	require.Error(t, err)
-	assert.Equal(t, "no device definition found with that id", err.Error())
+	require.ErrorAs(t, err, &gqlErr)
+	assert.Equal(t, "no device definition found with that id", gqlErr.Message)
+	assert.Equal(t, errorhandler.CodeNotFound, errorhandler.ErrCode(gqlErr))
 
 	_, err = adController.GetDeviceDefinition(ctx, model.DeviceDefinitionBy{ID: "no-such-make_nope_1999"})
-	require.Error(t, err)
-	assert.Equal(t, "no device definition found with that id", err.Error(),
+	require.ErrorAs(t, err, &gqlErr)
+	assert.Equal(t, "no device definition found with that id", gqlErr.Message,
 		"an unknown make is not reported as a database error")
+	assert.Equal(t, errorhandler.CodeNotFound, errorhandler.ErrCode(gqlErr))
 
 	catalog.assertOnlyExpectedPaths(t)
 }

@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/DIMO-Network/identity-api/internal/repositories/manufacturer"
 
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/internal/services"
@@ -111,12 +113,12 @@ func (r *Repository) ToAPI(v *services.CatalogDefinition, mfr *models.Manufactur
 
 func (r *Repository) GetDeviceDefinition(ctx context.Context, by gmodel.DeviceDefinitionBy) (*gmodel.DeviceDefinition, error) {
 	if len(by.ID) == 0 {
-		return nil, gqlerror.Errorf("Provide an `id`.")
+		return nil, apierr.BadInput("Provide an `id`.")
 	}
 
 	mfrSlug, _, found := strings.Cut(by.ID, "_")
 	if !found {
-		return nil, gqlerror.Errorf("The `ID` is incorrect.")
+		return nil, apierr.BadInput("The `ID` is incorrect.")
 	}
 
 	// The catalog decides whether this id names a definition at all; the
@@ -128,7 +130,7 @@ func (r *Repository) GetDeviceDefinition(ctx context.Context, by gmodel.DeviceDe
 		return nil, err
 	}
 	if def == nil {
-		return nil, errors.New("no device definition found with that id")
+		return nil, apierr.NotFound("no device definition found with that id")
 	}
 
 	mfr, err := manufacturerOrAbsent(models.Manufacturers(models.ManufacturerWhere.Slug.EQ(mfrSlug)).One(ctx, r.PDB.DBS().Reader))
@@ -248,7 +250,7 @@ func (r *Repository) GetDeviceDefinitions(ctx context.Context, manufacturerToken
 		// manufacturer, which ToAPI leaves null.
 		gv, err := r.ToAPI(dv, mfrs[mfrSlug])
 		if err != nil {
-			errList = append(errList, gqlerror.Wrap(err))
+			errList = append(errList, apierr.Internal(fmt.Errorf("error converting device definition to API: %w", err)))
 			continue
 		}
 
@@ -352,7 +354,7 @@ func idToCursor(id string) string {
 func cursorToID(cursor string) (string, error) {
 	b, err := base64.StdEncoding.DecodeString(cursor)
 	if err != nil {
-		return "", err
+		return "", apierr.BadInput("invalid cursor")
 	}
 
 	return string(b), nil

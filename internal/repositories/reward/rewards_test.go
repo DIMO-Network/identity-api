@@ -13,6 +13,7 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
+	"github.com/DIMO-Network/server-garage/pkg/gql/errorhandler"
 	"github.com/DIMO-Network/shared/pkg/db"
 	"github.com/aarondl/null/v8"
 	"github.com/aarondl/sqlboiler/v4/boil"
@@ -23,6 +24,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/suite"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 type RewardsRepoTestSuite struct {
@@ -315,7 +317,7 @@ func (r *RewardsRepoTestSuite) Test_PaginateVehicleEarningsByID_Disallow_FirstAn
 	first := 1
 	last := 2
 	_, err := r.repo.PaginateVehicleEarningsByID(r.ctx, &gmodel.VehicleEarnings{}, &first, nil, &last, nil)
-	r.EqualError(err, "pass `first` or `last`, but not both")
+	r.requireInputError(err, "pass `first` or `last`, but not both")
 }
 
 func (r *RewardsRepoTestSuite) Test_PaginateVehicleEarningsByID_FwdPagination_First() {
@@ -947,7 +949,7 @@ func (r *RewardsRepoTestSuite) Test_PaginateAfterMarketDeviceEarningsByID_Disall
 	first := 1
 	last := 2
 	_, err := r.repo.PaginateAftermarketDeviceEarningsByID(r.ctx, &gmodel.AftermarketDeviceEarnings{}, &first, nil, &last, nil)
-	r.EqualError(err, "pass `first` or `last`, but not both")
+	r.requireInputError(err, "pass `first` or `last`, but not both")
 }
 
 func (r *RewardsRepoTestSuite) Test_GetEarningsByAfterMarketDevice_FwdPagination_First() {
@@ -1682,4 +1684,12 @@ func (r *RewardsRepoTestSuite) Test_GetEarningsByUserAddress_MultipleVehicle_Fwd
 func bigWeiToToken(wei *big.Int) *decimal.Big {
 	bigDec := new(decimal.Big).SetBigMantScale(wei, 0)
 	return weiToToken(types.NewDecimal(bigDec))
+}
+
+// requireInputError checks that err is a BAD_USER_INPUT gqlerror with msg.
+func (r *RewardsRepoTestSuite) requireInputError(err error, msg string) {
+	var gqlErr *gqlerror.Error
+	r.Require().ErrorAs(err, &gqlErr)
+	r.Equal(msg, gqlErr.Message)
+	r.Equal(errorhandler.CodeBadUserInput, errorhandler.ErrCode(gqlErr))
 }

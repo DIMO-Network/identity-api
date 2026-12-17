@@ -12,7 +12,6 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/contracts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/rs/zerolog"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 type ManufacturerContractService struct {
@@ -47,7 +46,7 @@ func (m *ManufacturerContractService) GetTableName(ctx context.Context, manufact
 	}, big.NewInt(int64(manufacturerID)))
 
 	if err != nil {
-		return nil, gqlerror.Errorf("failed get GetDeviceDefinitionTableName: %s", err)
+		return nil, fmt.Errorf("failed get GetDeviceDefinitionTableName: %w", err)
 	}
 
 	return &tableName, nil

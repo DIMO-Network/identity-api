@@ -95,9 +95,11 @@ func main() {
 	es := graph.NewExecutableSchema(cfg)
 	s := newDefaultServer(es)
 
-	srv := loader.Middleware(dbs, s, settings, &repoLogger)
+	// errorhandler.ErrorPresenter logs through zerolog.Ctx, so the request
+	// context carries the logger on both entry points.
+	srv := withLogger(&logger, loader.Middleware(dbs, s, settings, &repoLogger))
 
-	mcpHandler, err := mcpserver.New(mcpserver.NewGQLGenExecutor(es), "DIMO Identity", "0.1.0", "identity",
+	mcpHandler, err := mcpserver.New(graph.NewMCPExecutor(es), "DIMO Identity", "0.1.0", "identity",
 		mcpserver.WithTools(graph.MCPTools),
 		mcpserver.WithCondensedSchema(graph.CondensedSchema),
 	)
@@ -106,9 +108,7 @@ func main() {
 	}
 
 	// Wrap the MCP handler so that zerolog.Ctx inside mcpserver picks up our logger.
-	mcpWithLogger := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mcpHandler.ServeHTTP(w, r.WithContext(logger.WithContext(r.Context())))
-	})
+	mcpWithLogger := withLogger(&logger, mcpHandler)
 
 	// Dataloaders are attached per-request; MCP resolvers need them just like GraphQL.
 	mcpWithLoaders := loader.Middleware(dbs, mcpWithLogger, settings, &repoLogger)
@@ -173,5 +173,16 @@ func newDefaultServer(es graphql.ExecutableSchema) *handler.Server {
 		Cache: lru.New[string](100),
 	})
 
+	// Raw resolver errors reach clients as a coded "internal server error"
+	// and are logged whole; the MCP executor gets the same policy.
+	graph.ApplyErrorPolicy(srv)
+
 	return srv
+}
+
+// withLogger puts logger on each request's context for zerolog.Ctx.
+func withLogger(logger *zerolog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(logger.WithContext(r.Context())))
+	})
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
+	"github.com/DIMO-Network/server-garage/pkg/gql/errorhandler"
 	"github.com/DIMO-Network/shared/pkg/db"
 	"github.com/aarondl/null/v8"
 	"github.com/aarondl/sqlboiler/v4/boil"
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 type VehiclesSacdRepoTestSuite struct {
@@ -735,13 +737,11 @@ func (s *VehiclesSacdRepoTestSuite) TestGetSacdsForVehicle_InvalidCursor() {
 	invalidCursor := "invalid-cursor!!!"
 	first := 10
 	_, err = s.repo.GetSacdsForVehicle(s.ctx, 1, &first, &invalidCursor, nil, nil)
-	s.Error(err)
-	s.Contains(err.Error(), "illegal base64 data")
+	s.requireInvalidCursor(err)
 
 	last := 10
 	_, err = s.repo.GetSacdsForVehicle(s.ctx, 1, nil, nil, &last, &invalidCursor)
-	s.Error(err)
-	s.Contains(err.Error(), "illegal base64 data")
+	s.requireInvalidCursor(err)
 }
 
 func (s *VehiclesSacdRepoTestSuite) TestCreateSacdResponse_InvalidPermissions() {
@@ -779,4 +779,14 @@ func (s *VehiclesSacdRepoTestSuite) TestGetSacdsForVehicle_VehicleNotFound() {
 	s.Equal(0, res.TotalCount)
 	s.Len(res.Edges, 0)
 	s.Len(res.Nodes, 0)
+}
+
+// requireInvalidCursor checks that err is the coded, caller-facing cursor
+// error and does not echo the base64 decoder.
+func (s *VehiclesSacdRepoTestSuite) requireInvalidCursor(err error) {
+	var gqlErr *gqlerror.Error
+	s.Require().ErrorAs(err, &gqlErr)
+	s.Equal("invalid cursor", gqlErr.Message)
+	s.Equal(errorhandler.CodeBadUserInput, errorhandler.ErrCode(gqlErr))
+	s.NotContains(err.Error(), "illegal base64 data")
 }

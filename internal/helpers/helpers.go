@@ -8,16 +8,29 @@ import (
 
 	"strconv"
 
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
+// CursorToID decodes an integer pagination cursor. A malformed cursor is a
+// BAD_USER_INPUT error that does not echo the decoder's text.
 func CursorToID(cur string) (int, error) {
 	b, err := base64.StdEncoding.DecodeString(cur)
 	if err != nil {
-		return 0, err
+		return 0, errInvalidCursor()
 	}
 
-	return strconv.Atoi(string(b))
+	id, err := strconv.Atoi(string(b))
+	if err != nil {
+		return 0, errInvalidCursor()
+	}
+
+	return id, nil
+}
+
+// errInvalidCursor is the caller-facing error for a cursor that does not decode.
+func errInvalidCursor() error {
+	return apierr.BadInput("invalid cursor")
 }
 
 func IDToCursor(id int) string {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/repositories/manufacturer"
 	"github.com/DIMO-Network/identity-api/models"
 	"github.com/graph-gophers/dataloader/v7"
@@ -52,7 +53,7 @@ func (m *ManufacturerLoader) BatchGetManufacturerByID(ctx context.Context, manuf
 				Error: err,
 			}
 		} else {
-			results[i] = &dataloader.Result[*model.Manufacturer]{Error: fmt.Errorf("no manufacturer with id %d", k)}
+			results[i] = &dataloader.Result[*model.Manufacturer]{Error: apierr.NotFoundError{Msg: fmt.Sprintf("no manufacturer with id %d", k)}}
 		}
 	}
 

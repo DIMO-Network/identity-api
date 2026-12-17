@@ -10,11 +10,11 @@ import (
 
 	"github.com/DIMO-Network/cloudevent"
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
 	"github.com/aarondl/sqlboiler/v4/queries/qm"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -77,7 +77,7 @@ func IDToToken(b []byte) (int, error) {
 
 func (r *Repository) GetManufacturer(ctx context.Context, by gmodel.ManufacturerBy) (*gmodel.Manufacturer, error) {
 	if base.CountTrue(by.TokenID != nil, by.Name != nil, by.Slug != nil, by.TokenDID != nil) != 1 {
-		return nil, gqlerror.Errorf("Provide exactly one of `name`, `tokenID`, `slug`, or `tokenDID`.")
+		return nil, apierr.BadInput("Provide exactly one of `name`, `tokenID`, `slug`, or `tokenDID`.")
 	}
 
 	var qm qm.QueryMod
@@ -91,39 +91,37 @@ func (r *Repository) GetManufacturer(ctx context.Context, by gmodel.Manufacturer
 	case by.TokenDID != nil:
 		did, err := cloudevent.DecodeERC721DID(*by.TokenDID)
 		if err != nil {
-			return nil, fmt.Errorf("error decoding token did: %w", err)
+			return nil, apierr.BadInputf("error decoding token did: %v", err)
 		}
 		if did.ChainID != r.chainID {
-			return nil, fmt.Errorf("unknown chain id %d in token did", did.ChainID)
+			return nil, apierr.BadInputf("unknown chain id %d in token did", did.ChainID)
 		}
 		if did.ContractAddress != r.contractAddress {
-			return nil, fmt.Errorf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
+			return nil, apierr.BadInputf("invalid contract address '%s' in token did", did.ContractAddress.Hex())
 		}
 		if !did.TokenID.IsInt64() {
-			return nil, fmt.Errorf("token id is too large")
+			return nil, apierr.BadInput("token id is too large")
 		}
 		qm = models.ManufacturerWhere.ID.EQ(int(did.TokenID.Int64()))
 	default:
-		return nil, fmt.Errorf("invalid filter")
+		return nil, apierr.BadInput("invalid filter")
 	}
 
 	m, err := manufacturerOrAbsent(models.Manufacturers(qm).One(ctx, r.PDB.DBS().Reader))
 	if err != nil {
 		// Whatever the database said stays in the log. The client gets
-		// "Internal error", never a driver string it cannot act on.
-		r.Log.Error().Err(err).Msg("Failed to look up manufacturer.")
-		return nil, base.InternalError
+		// "internal server error", never a driver string it cannot act on.
+		return nil, apierr.Internal(fmt.Errorf("failed to look up manufacturer: %w", err))
 	}
 	if m == nil {
 		// The contract for an unknown make: `data.manufacturer` is null and
 		// there is no `errors` entry. The schema's
 		// `manufacturer(by:): Manufacturer` is nullable, so absence is a
-		// representable answer, and identity has no error presenter -- an
-		// error here would reach clients as the raw `sql: no rows in result
-		// set`, which a client that reads any errors entry as an outage
-		// cannot tell from the service being down. Callers distinguish
-		// "no such manufacturer" from "identity is broken" by the presence
-		// of an errors entry, not by its text.
+		// representable answer, and an error here would reach clients as a
+		// masked "internal server error", which a client that reads any
+		// errors entry as an outage cannot tell from the service being
+		// down. Callers distinguish "no such manufacturer" from "identity is
+		// broken" by the presence of an errors entry, not by its text.
 		return nil, nil
 	}
 

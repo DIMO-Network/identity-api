@@ -7,9 +7,9 @@ package graph
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 )
 
 // Sacds is the resolver for the sacds field.
@@ -21,7 +21,7 @@ func (r *accountResolver) Sacds(ctx context.Context, obj *model.Account, first *
 func (r *queryResolver) Account(ctx context.Context, by model.AccountBy) (*model.Account, error) {
 	// Only one option right now.
 	if by.Address == nil {
-		return nil, fmt.Errorf("must provide an address")
+		return nil, apierr.BadInput("must provide an address")
 	}
 	return &model.Account{
 		Address: *by.Address,

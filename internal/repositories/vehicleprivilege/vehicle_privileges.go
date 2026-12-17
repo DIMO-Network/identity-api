@@ -2,11 +2,11 @@ package vehicleprivilege
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	gmodel "github.com/DIMO-Network/identity-api/graph/model"
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/DIMO-Network/identity-api/internal/helpers"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/models"
@@ -89,7 +89,7 @@ func (p *Repository) GetPrivilegesForVehicle(ctx context.Context, tokenID int, f
 	if first != nil {
 		limit = *first
 		if limit <= 0 {
-			return nil, errors.New("invalid value provided for number of privileges to retrieve")
+			return nil, apierr.BadInput("invalid value provided for number of privileges to retrieve")
 		}
 	}
 

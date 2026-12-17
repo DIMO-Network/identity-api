@@ -3,9 +3,8 @@ package helpers
 import (
 	"bytes"
 	"encoding/base64"
-	"errors"
-	"fmt"
 
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -26,41 +25,43 @@ func (p PaginationHelper[T]) EncodeCursor(cursor T) (string, error) {
 func (p PaginationHelper[T]) DecodeCursor(cursor string) (*T, error) {
 	bl, err := base64.StdEncoding.DecodeString(cursor)
 	if err != nil {
-		return nil, err
+		return nil, errInvalidCursor()
 	}
 
 	var res T
 
 	if err := msgpack.Unmarshal(bl, &res); err != nil {
-		return nil, err
+		return nil, errInvalidCursor()
 	}
 
 	return &res, nil
 }
 
+// ValidateFirstLast checks the `first` and `last` pagination arguments and
+// returns the page size. Its errors are coded BAD_USER_INPUT.
 func ValidateFirstLast(first, last *int, maxPageSize int) (int, error) {
 	var limit int
 
 	if first != nil {
 		if last != nil {
-			return 0, errors.New("pass `first` or `last`, but not both")
+			return 0, apierr.BadInput("pass `first` or `last`, but not both")
 		}
 		if *first < 0 {
-			return 0, errors.New("the value for `first` cannot be negative")
+			return 0, apierr.BadInput("the value for `first` cannot be negative")
 		}
 		if *first > maxPageSize {
-			return 0, fmt.Errorf("the value %d for `first` exceeds the limit %d", *first, maxPageSize)
+			return 0, apierr.BadInputf("the value %d for `first` exceeds the limit %d", *first, maxPageSize)
 		}
 		limit = *first
 	} else {
 		if last == nil {
-			return 0, errors.New("provide `first` or `last`")
+			return 0, apierr.BadInput("provide `first` or `last`")
 		}
 		if *last < 0 {
-			return 0, errors.New("the value for `last` cannot be negative")
+			return 0, apierr.BadInput("the value for `last` cannot be negative")
 		}
 		if *last > maxPageSize {
-			return 0, fmt.Errorf("the value %d for `last` exceeds the limit %d", *last, maxPageSize)
+			return 0, apierr.BadInputf("the value %d for `last` exceeds the limit %d", *last, maxPageSize)
 		}
 		limit = *last
 	}
