@@ -10,6 +10,7 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/repositories"
 	"github.com/DIMO-Network/server-garage/pkg/gql/errorhandler"
 	"github.com/DIMO-Network/server-garage/pkg/mcpserver"
+	"github.com/rs/zerolog"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
@@ -53,7 +54,52 @@ func passThroughNotFound(_ context.Context, err error) (*gqlerror.Error, bool) {
 // point (HTTP and MCP) must share.
 func ApplyErrorPolicy(t ErrorPolicyTarget) {
 	t.Use(maskRawErrors)
-	t.SetErrorPresenter(errorhandler.ErrorPresenter)
+	t.SetErrorPresenter(errorPresenter)
+}
+
+// errorPresenter is errorhandler.ErrorPresenter with log levels that match
+// who is at fault. Caller mistakes (a token id that does not exist, a bad
+// argument, a query that does not validate) are routine and logged below
+// error level; only internal server errors and uncoded errors, which
+// MaskRawErrors should have coded, stay at error. What the caller receives
+// is the same either way.
+func errorPresenter(ctx context.Context, err error) *gqlerror.Error {
+	gqlErr, ok := errors.AsType[*gqlerror.Error](err)
+	if !ok {
+		return errorhandler.ErrorPresenter(ctx, err)
+	}
+	level := presentLogLevel(gqlErr)
+	if level == zerolog.ErrorLevel {
+		return errorhandler.ErrorPresenter(ctx, err)
+	}
+	zerolog.Ctx(ctx).WithLevel(level).
+		Err(gqlErr.Err).
+		Str("gqlPath", gqlErr.Path.String()).
+		Fields(gqlErr.Extensions).
+		Msg(gqlErr.Message)
+	return gqlErr
+}
+
+// presentLogLevel is the level errorPresenter logs gqlErr at.
+func presentLogLevel(gqlErr *gqlerror.Error) zerolog.Level {
+	switch errorhandler.ErrCode(gqlErr) {
+	case errorhandler.CodeNotFound,
+		errorhandler.CodeGraphQLParseFailed,
+		errorhandler.CodeGraphQLValidationFailed:
+		return zerolog.DebugLevel
+	case errorhandler.CodeBadUserInput,
+		errorhandler.CodeBadRequest,
+		errorhandler.CodeUnauthorized,
+		errorhandler.CodeForbidden,
+		errorhandler.CodeTooManyRequests:
+		return zerolog.WarnLevel
+	}
+	// A client that hangs up mid-query fails whatever was running; the mask
+	// codes that INTERNAL_SERVER_ERROR, but nothing is wrong with the server.
+	if errors.Is(gqlErr, context.Canceled) {
+		return zerolog.WarnLevel
+	}
+	return zerolog.ErrorLevel
 }
 
 // NewMCPExecutor is the executor behind /mcp. It runs operations on the schema

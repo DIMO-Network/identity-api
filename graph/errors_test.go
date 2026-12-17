@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/internal/repositories/vehicle"
 	"github.com/DIMO-Network/server-garage/pkg/gql/errorhandler"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -39,8 +41,8 @@ type gqlResponse struct {
 type entryPoint func(t *testing.T, query string) []byte
 
 // errorPolicyEntryPoints builds the HTTP server and the MCP executor exactly
-// as main does, over the given resolver.
-func errorPolicyEntryPoints(r *Resolver) map[string]entryPoint {
+// as main does, over the given resolver. Every request runs in ctx.
+func errorPolicyEntryPoints(ctx context.Context, r *Resolver) map[string]entryPoint {
 	es := NewExecutableSchema(Config{Resolvers: r})
 
 	srv := handler.New(es)
@@ -53,14 +55,14 @@ func errorPolicyEntryPoints(r *Resolver) map[string]entryPoint {
 		"http": func(t *testing.T, query string) []byte {
 			body, err := json.Marshal(map[string]string{"query": query})
 			require.NoError(t, err)
-			req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(string(body)))
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/query", strings.NewReader(string(body)))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			srv.ServeHTTP(rec, req)
 			return rec.Body.Bytes()
 		},
 		"mcp": func(t *testing.T, query string) []byte {
-			out, err := mcpExec.Execute(context.Background(), query, nil)
+			out, err := mcpExec.Execute(ctx, query, nil)
 			require.NoError(t, err)
 			return out
 		},
@@ -85,8 +87,8 @@ func TestErrorPolicy(t *testing.T) {
 	// database, so it needs none.
 	realVehicle := vehicle.New(&base.Repository{})
 
-	mocked := errorPolicyEntryPoints(&Resolver{vehicle: mockVehicle})
-	real := errorPolicyEntryPoints(&Resolver{vehicle: realVehicle})
+	mocked := errorPolicyEntryPoints(context.Background(), &Resolver{vehicle: mockVehicle})
+	real := errorPolicyEntryPoints(context.Background(), &Resolver{vehicle: realVehicle})
 
 	for _, name := range []string{"http", "mcp"} {
 		t.Run(name, func(t *testing.T) {
@@ -154,4 +156,108 @@ func TestErrorPolicy(t *testing.T) {
 			})
 		})
 	}
+}
+
+// logLine is one line errorPresenter wrote.
+type logLine struct {
+	Level   string `json:"level"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// TestErrorPolicyLogLevels checks that caller mistakes are logged below error
+// level and server failures at error level, on both entry points.
+func TestErrorPolicyLogLevels(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"http", "mcp"} {
+		for _, tc := range []struct {
+			name      string
+			setup     func(*MockVehicleRepository)
+			query     string
+			wantLevel string
+			wantCode  string
+			httpOnly  bool // MCP returns parse and validation errors as a Go error, unpresented
+		}{
+			{
+				name: "not found is debug",
+				setup: func(m *MockVehicleRepository) {
+					m.EXPECT().GetVehicle(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, repositories.ErrNotFound)
+				},
+				query:     `{vehicle(tokenId: 5) {tokenId}}`,
+				wantLevel: "debug",
+				wantCode:  errorhandler.CodeNotFound,
+			},
+			{
+				name:      "bad input is warn",
+				query:     `{node(id: "garbage") {id}}`,
+				wantLevel: "warn",
+				wantCode:  errorhandler.CodeBadUserInput,
+			},
+			{
+				name:      "validation failure is debug",
+				query:     `{vehicle(tokenId: 5) {noSuchField}}`,
+				wantLevel: "debug",
+				wantCode:  errorhandler.CodeGraphQLValidationFailed,
+				httpOnly:  true,
+			},
+			{
+				name: "client hang-up is warn",
+				setup: func(m *MockVehicleRepository) {
+					m.EXPECT().GetVehicle(gomock.Any(), gomock.Any(), gomock.Any()).
+						Return(nil, fmt.Errorf("query vehicle: %w", context.Canceled))
+				},
+				query:     `{vehicle(tokenId: 5) {tokenId}}`,
+				wantLevel: "warn",
+				wantCode:  errorhandler.CodeInternalServerError,
+			},
+			{
+				name: "raw repository error is error",
+				setup: func(m *MockVehicleRepository) {
+					m.EXPECT().GetVehicle(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errSecretDB)
+				},
+				query:     `{vehicle(tokenId: 5) {tokenId}}`,
+				wantLevel: "error",
+				wantCode:  errorhandler.CodeInternalServerError,
+			},
+		} {
+			if tc.httpOnly && name != "http" {
+				continue
+			}
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				mockVehicle := NewMockVehicleRepository(gomock.NewController(t))
+				if tc.setup != nil {
+					tc.setup(mockVehicle)
+				}
+				var buf bytes.Buffer
+				logger := zerolog.New(&buf).Level(zerolog.DebugLevel)
+
+				eps := errorPolicyEntryPoints(logger.WithContext(context.Background()), &Resolver{vehicle: mockVehicle})
+				_, code := decodeOneError(t, eps[name](t, tc.query))
+				assert.Equal(t, tc.wantCode, code)
+
+				lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+				require.Len(t, lines, 1, buf.String())
+				var line logLine
+				require.NoError(t, json.Unmarshal([]byte(lines[0]), &line), lines[0])
+				assert.Equal(t, tc.wantLevel, line.Level, lines[0])
+				assert.Equal(t, tc.wantCode, line.Code, lines[0])
+			})
+		}
+	}
+}
+
+func TestErrorPresenterUncodedIsError(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	logger := zerolog.New(&buf)
+	gqlErr := errorPresenter(logger.WithContext(context.Background()), errSecretDB)
+
+	assert.Equal(t, "internal server error", gqlErr.Message)
+	var line logLine
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &line), buf.String())
+	assert.Equal(t, "error", line.Level)
 }
