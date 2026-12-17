@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/identity-api
   pullPolicy: IfNotPresent
-  tag: a8b1d8b
+  tag: bf97d7d
 imagePullSecrets: []
 nameOverride: ''
 fullnameOverride: ''
@@ -46,7 +46,6 @@ env:
   BASE_IMAGE_URL: https://assets.dev.dimo.xyz/
   BASE_VEHICLE_DATA_URI: https://device-data-api.dev.dimo.zone/v2/vehicles/
   DEFINITIONS_CATALOG_URL: https://definitions.dev.dimo.org
-  # GraphQL operation cost cap (graph.ComplexityLimit); 0 = measure only.
   MAX_QUERY_COMPLEXITY: '50000'
   DEFINITIONS_MIN_COUNT: '8000'
   DEFINITIONS_MAX_STALENESS: 24h
