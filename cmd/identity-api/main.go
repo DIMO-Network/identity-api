@@ -7,7 +7,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
@@ -158,13 +157,11 @@ func serveMonitoring(port string, logger *zerolog.Logger) *fiber.App {
 func newDefaultServer(es graphql.ExecutableSchema) *handler.Server {
 	srv := handler.New(es)
 
-	srv.AddTransport(transport.Websocket{
-		KeepAlivePingInterval: 10 * time.Second,
-	})
+	// The schema has no subscriptions and no Upload scalar, so there is no
+	// WebSocket or multipart transport.
 	srv.AddTransport(transport.Options{})
 	srv.AddTransport(transport.GET{})
 	srv.AddTransport(transport.POST{})
-	srv.AddTransport(transport.MultipartForm{})
 
 	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 
