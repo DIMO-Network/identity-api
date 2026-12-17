@@ -94,7 +94,7 @@ func main() {
 	es := graph.NewExecutableSchema(cfg)
 	s := newDefaultServer(es)
 
-	// errorhandler.ErrorPresenter logs through zerolog.Ctx, so the request
+	// The GraphQL error presenter logs through zerolog.Ctx, so the request
 	// context carries the logger on both entry points.
 	srv := withLogger(&logger, loader.Middleware(dbs, s, settings, &repoLogger))
 
