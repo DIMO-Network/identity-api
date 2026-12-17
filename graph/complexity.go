@@ -85,38 +85,70 @@ func (c ComplexityLimit) MutateOperationContext(ctx context.Context, oc *graphql
 
 // OperationComplexity is the cost of op under ComplexityLimit's rules.
 func OperationComplexity(op *ast.OperationDefinition, vars map[string]any) int {
-	return selectionCost(op.SelectionSet, vars, 0)
+	w := costWalker{vars: vars, fragments: map[string]int{}, budget: maxVisits}
+	return w.selectionCost(op.SelectionSet, 0)
 }
 
 // maxDepth stops the walk on fragment cycles; validation rejects those, but
 // the walk must not depend on it.
 const maxDepth = 64
 
-func selectionCost(set ast.SelectionSet, vars map[string]any, depth int) int {
+// maxVisits bounds the work of one walk. Fragment costs are memoized, so a
+// valid document visits each selection once; this is a backstop.
+const maxVisits = 100_000
+
+// costWalker computes costs for one operation. A fragment's cost does not
+// depend on where it is spread (page multipliers apply outside it), so each
+// fragment is costed once: fragments that spread each other many times over
+// cannot make the walk exponential.
+type costWalker struct {
+	vars      map[string]any
+	fragments map[string]int
+	budget    int
+}
+
+func (w *costWalker) selectionCost(set ast.SelectionSet, depth int) int {
 	if depth > maxDepth {
 		return maxComplexity
 	}
 	total := 0
 	for _, sel := range set {
+		w.budget--
+		if w.budget < 0 {
+			return maxComplexity
+		}
 		var cost int
 		switch s := sel.(type) {
 		case *ast.Field:
-			cost = fieldCost(s, vars, depth)
+			cost = w.fieldCost(s, depth)
 		case *ast.InlineFragment:
-			cost = selectionCost(s.SelectionSet, vars, depth+1)
+			cost = w.selectionCost(s.SelectionSet, depth+1)
 		case *ast.FragmentSpread:
-			if s.Definition != nil {
-				cost = selectionCost(s.Definition.SelectionSet, vars, depth+1)
-			}
+			cost = w.fragmentCost(s, depth)
 		}
 		total = satAdd(total, cost)
+		if total == maxComplexity {
+			return total
+		}
 	}
 	return total
 }
 
-func fieldCost(f *ast.Field, vars map[string]any, depth int) int {
-	children := selectionCost(f.SelectionSet, vars, depth+1)
-	return satAdd(1, satMul(children, pageSize(f, vars)))
+func (w *costWalker) fragmentCost(s *ast.FragmentSpread, depth int) int {
+	if s.Definition == nil {
+		return 0
+	}
+	if cost, ok := w.fragments[s.Name]; ok {
+		return cost
+	}
+	cost := w.selectionCost(s.Definition.SelectionSet, depth+1)
+	w.fragments[s.Name] = cost
+	return cost
+}
+
+func (w *costWalker) fieldCost(f *ast.Field, depth int) int {
+	children := w.selectionCost(f.SelectionSet, depth+1)
+	return satAdd(1, satMul(children, pageSize(f, w.vars)))
 }
 
 // pageSize is how many items a paginated field can return: its first or last

@@ -3,9 +3,12 @@ package graph
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
@@ -88,6 +91,27 @@ func TestComplexitySaturates(t *testing.T) {
 	assert.Equal(t, maxComplexity, satAdd(maxComplexity, 1))
 	assert.Equal(t, 0, satMul(0, maxComplexity))
 
+}
+
+func TestOperationComplexityFragmentFanOut(t *testing.T) {
+	// Each fragment spreads the next one twice: walked naively that is 2^40
+	// visits. Memoized, it is one visit per fragment.
+	const n = 40
+	var b strings.Builder
+	b.WriteString("{ vehicle(tokenId: 1) { ...F0 } }\n")
+	for i := range n {
+		fmt.Fprintf(&b, "fragment F%d on Vehicle { tokenId ...F%d ...F%d }\n", i, i+1, i+1)
+	}
+	fmt.Fprintf(&b, "fragment F%d on Vehicle { tokenId }\n", n)
+
+	done := make(chan int, 1)
+	go func() { done <- complexityOf(t, b.String(), nil) }()
+	select {
+	case cost := <-done:
+		assert.Equal(t, maxComplexity, cost)
+	case <-time.After(5 * time.Second):
+		t.Fatal("complexity walk did not finish: fragment fan-out is not memoized")
+	}
 }
 
 func TestComplexityLimitRejects(t *testing.T) {
