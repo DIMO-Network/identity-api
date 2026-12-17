@@ -105,6 +105,11 @@ func presentLogLevel(gqlErr *gqlerror.Error) zerolog.Level {
 // NewMCPExecutor is the executor behind /mcp. It runs operations on the schema
 // directly, not through the HTTP server, so it needs the same error policy or
 // MCP clients would get raw resolver errors verbatim.
-func NewMCPExecutor(es graphql.ExecutableSchema) mcpserver.GraphQLExecutor {
-	return mcpserver.NewGQLGenExecutor(es, func(e *executor.Executor) { ApplyErrorPolicy(e) })
+func NewMCPExecutor(es graphql.ExecutableSchema, exts ...graphql.HandlerExtension) mcpserver.GraphQLExecutor {
+	return mcpserver.NewGQLGenExecutor(es, func(e *executor.Executor) {
+		for _, ext := range exts {
+			e.Use(ext)
+		}
+		ApplyErrorPolicy(e)
+	})
 }

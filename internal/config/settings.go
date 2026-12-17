@@ -33,6 +33,10 @@ type Settings struct {
 	BaseImageURL          string      `yaml:"BASE_IMAGE_URL"`
 	BaseVehicleDataURI    string      `yaml:"BASE_VEHICLE_DATA_URI"`
 	DefinitionsCatalogURL string      `yaml:"DEFINITIONS_CATALOG_URL"`
+	// Largest GraphQL operation cost served (see graph.ComplexityLimit).
+	// 0 only measures: costs go to identity_api_query_complexity and large
+	// operations are logged, nothing is rejected.
+	MaxQueryComplexity int `yaml:"MAX_QUERY_COMPLEXITY"`
 	// Smallest valid-definition count worth believing. A catalog carrying
 	// fewer is refused on every pod, cold or warm. Empty or "0" disables the
 	// check. Held as a string because the shared loader turns an unparseable
