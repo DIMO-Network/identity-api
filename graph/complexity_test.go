@@ -21,7 +21,7 @@ import (
 func complexityOf(t *testing.T, query string, vars map[string]any) int {
 	t.Helper()
 	schema := NewExecutableSchema(Config{Resolvers: &Resolver{}}).Schema()
-	doc, errs := gqlparser.LoadQuery(schema, query)
+	doc, errs := gqlparser.LoadQueryWithRules(schema, query, nil) // nil = default validation rules
 	require.Empty(t, errs)
 	require.Len(t, doc.Operations, 1)
 	return OperationComplexity(doc.Operations[0], vars)
