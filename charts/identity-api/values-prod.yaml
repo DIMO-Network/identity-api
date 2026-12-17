@@ -2,7 +2,7 @@ replicaCount: 2
 image:
   repository: dimozone/identity-api
   pullPolicy: IfNotPresent
-  tag: 0.6.9
+  tag: 0.6.10
 cronJob:
   enabled: false
   schedule: 0 0 * * 0
@@ -48,16 +48,14 @@ podDisruptionBudget:
   minAvailable: 1
 kafka:
   clusterName: kafka-prod-dimo-kafka
-
-# Public entry on the shared Gateway (templates/httproute.yaml).
 route:
   enabled: true
   hostnames:
-  - identity-api.dimo.zone
+    - identity-api.dimo.zone
   paths:
-  - path: /
-    type: PathPrefix
+    - path: /
+      type: PathPrefix
   cors:
     allowOrigins:
-    - '*'
+      - '*'
     allowCredentials: false
