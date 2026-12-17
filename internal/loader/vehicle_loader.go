@@ -13,13 +13,12 @@ import (
 )
 
 type VehicleLoader struct {
-	repo    *vehicle.Repository
-	fetcher VehicleDefinitionFetcher
-	log     *zerolog.Logger
+	repo *vehicle.Repository
+	log  *zerolog.Logger
 }
 
-func NewVehicleLoader(repo *vehicle.Repository, fetcher VehicleDefinitionFetcher, log *zerolog.Logger) *VehicleLoader {
-	return &VehicleLoader{repo: repo, fetcher: fetcher, log: log}
+func NewVehicleLoader(repo *vehicle.Repository, log *zerolog.Logger) *VehicleLoader {
+	return &VehicleLoader{repo: repo, log: log}
 }
 
 func GetVehicleByID(ctx context.Context, vehicleID int) (*model.Vehicle, error) {
@@ -81,16 +80,6 @@ func (v *VehicleLoader) BatchGetVehicleByID(ctx context.Context, vehicleIDs []in
 			results[i] = &dataloader.Result[*model.Vehicle]{Error: fmt.Errorf("no vehicle with id %d", k)}
 		}
 	}
-
-	vehiclesToEnrich := make([]*model.Vehicle, 0, len(results))
-	for _, result := range results {
-		if result == nil || result.Data == nil {
-			continue
-		}
-		vehiclesToEnrich = append(vehiclesToEnrich, result.Data)
-	}
-
-	enrichVehicleDefinitions(ctx, v.log, v.fetcher, vehiclesToEnrich)
 
 	return results
 }

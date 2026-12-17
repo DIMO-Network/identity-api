@@ -38,6 +38,9 @@ type Loaders struct {
 	StakeByVehicleID             dataloader.Interface[int, *model.Stake]
 	ConnectionByID               dataloader.Interface[ConnectionQueryKey, *model.Connection]
 	StorageNodeByID              dataloader.Interface[[32]byte, *model.StorageNode]
+	// VehicleDefinitionByDID is used only by the Vehicle.definition resolver, so a query that
+	// doesn't select definition makes no fetch-api calls.
+	VehicleDefinitionByDID dataloader.Interface[string, *services.DeviceDefinitionDoc]
 }
 
 // NewDataLoader returns the instantiated Loaders struct for use in a request
@@ -49,7 +52,8 @@ func NewDataLoaderWithFetcher(dbs db.Store, settings config.Settings, log *zerol
 	// instantiate the user dataloader
 	baseRepo := &base.Repository{PDB: dbs, Settings: settings, Log: log}
 	vehicleRepo := vehicle.New(baseRepo)
-	vehicle := NewVehicleLoader(vehicleRepo, fetcher, log)
+	vehicle := NewVehicleLoader(vehicleRepo, log)
+	vehicleDefinition := NewVehicleDefinitionLoader(fetcher, log)
 	aftermarketDevice := NewAftermarketDeviceLoader(aftermarket.New(baseRepo))
 	syntheticDevice := NewSyntheticDeviceLoader(synthetic.New(baseRepo))
 	dcn := NewDCNLoader(dcn.New(baseRepo))
@@ -99,6 +103,9 @@ func NewDataLoaderWithFetcher(dbs db.Store, settings config.Settings, log *zerol
 		StorageNodeByID: dataloader.NewBatchedLoader(
 			storageNode.BatchGetStorageNodesByIDs,
 			dataloader.WithClearCacheOnBatch[[32]byte, *model.StorageNode](),
+		),
+		VehicleDefinitionByDID: dataloader.NewBatchedLoader(
+			vehicleDefinition.BatchGetVehicleDefinitionDocs,
 		),
 	}
 }

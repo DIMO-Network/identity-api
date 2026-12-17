@@ -565,7 +565,7 @@ type VehicleResolver interface {
 	Sacds(ctx context.Context, obj *model.Vehicle, first *int, after *string, last *int, before *string) (*model.SacdConnection, error)
 	Sacd(ctx context.Context, obj *model.Vehicle, grantee common.Address) (*model.Sacd, error)
 	SyntheticDevice(ctx context.Context, obj *model.Vehicle) (*model.SyntheticDevice, error)
-
+	Definition(ctx context.Context, obj *model.Vehicle) (*model.Definition, error)
 	Dcn(ctx context.Context, obj *model.Vehicle) (*model.Dcn, error)
 
 	Earnings(ctx context.Context, obj *model.Vehicle) (*model.VehicleEarnings, error)
@@ -12633,7 +12633,7 @@ func (ec *executionContext) _Vehicle_definition(ctx context.Context, field graph
 		field,
 		ec.fieldContext_Vehicle_definition,
 		func(ctx context.Context) (any, error) {
-			return obj.Definition, nil
+			return ec.Resolvers.Vehicle().Definition(ctx, obj)
 		},
 		nil,
 		ec.marshalODefinition2ᚖgithubᚗcomᚋDIMOᚑNetworkᚋidentityᚑapiᚋgraphᚋmodelᚐDefinition,
@@ -12646,8 +12646,8 @@ func (ec *executionContext) fieldContext_Vehicle_definition(_ context.Context, f
 	fc = &graphql.FieldContext{
 		Object:     "Vehicle",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
 			case "id":
@@ -19566,7 +19566,38 @@ func (ec *executionContext) _Vehicle(ctx context.Context, sel ast.SelectionSet, 
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "definition":
-			out.Values[i] = ec._Vehicle_definition(ctx, field, obj)
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Vehicle_definition(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "dcn":
 			field := field
 
