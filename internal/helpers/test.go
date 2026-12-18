@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/DIMO-Network/shared/pkg/db"
-	"github.com/docker/go-connections/nat"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/pressly/goose/v3"
@@ -55,7 +54,7 @@ func StartContainerDatabase(ctx context.Context, t *testing.T, migrationsDirRelP
 		}
 	}()
 
-	mappedPort, err := container.MappedPort(ctx, nat.Port(pgPort))
+	mappedPort, err := container.MappedPort(ctx, pgPort)
 	if err != nil {
 		err = fmt.Errorf("couldn't get Postgres port: %w", err)
 		return
