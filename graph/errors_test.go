@@ -202,6 +202,60 @@ func TestErrorPolicy(t *testing.T) {
 				assert.Equal(t, "could not decode global id", msg)
 				assert.Equal(t, errorhandler.CodeBadUserInput, code)
 			})
+
+			// gqlgen reports scalar unmarshal errors outside the field
+			// interceptors, so MaskRawErrors never sees them: they must be
+			// coded where the scalar is unmarshalled. No resolver runs, so
+			// the mock expects no calls.
+			for _, tc := range []struct {
+				name     string
+				query    string
+				wantMsg  string
+				wantPath []any
+			}{
+				{
+					name:     "invalid Address in an input field",
+					query:    `{vehicles(first: 10, filterBy: {owner: "0x123"}) {totalCount}}`,
+					wantMsg:  "owner: not a valid hex address",
+					wantPath: []any{"vehicles", "filterBy", "owner"},
+				},
+				{
+					name:     "Address that is not a string",
+					query:    `{vehicles(first: 10, filterBy: {owner: 5}) {totalCount}}`,
+					wantMsg:  "owner: expected a string",
+					wantPath: []any{"vehicles", "filterBy", "owner"},
+				},
+				{
+					name:     "invalid Address argument",
+					query:    `{rewards(user: "nope") {totalTokens}}`,
+					wantMsg:  "user: not a valid hex address",
+					wantPath: []any{"rewards", "user"},
+				},
+				{
+					name:     "invalid BigInt",
+					query:    `{connection(by: {tokenId: "12x"}) {name}}`,
+					wantMsg:  "tokenId: not a valid decimal integer",
+					wantPath: []any{"connection", "by", "tokenId"},
+				},
+				{
+					name:     "invalid Bytes",
+					query:    `{dcn(by: {node: "0xabc"}) {name}}`,
+					wantMsg:  "node: not valid hex bytes: hex string of odd length",
+					wantPath: []any{"dcn", "by", "node"},
+				},
+			} {
+				t.Run(tc.name+" is a coded input error", func(t *testing.T) {
+					raw := mocked[name](t, tc.query)
+					var resp gqlResponse
+					require.NoError(t, json.Unmarshal(raw, &resp), string(raw))
+					require.Len(t, resp.Errors, 1, string(raw))
+					assert.Equal(t, tc.wantMsg, resp.Errors[0].Message)
+					assert.Equal(t, errorhandler.CodeBadUserInput, resp.Errors[0].Extensions["code"])
+					assert.Equal(t, tc.wantPath, resp.Errors[0].Path)
+					assert.NotContains(t, string(raw), errorhandler.InternalErrorMessage)
+					assert.NotContains(t, string(raw), errorhandler.CodeInternalServerError)
+				})
+			}
 		})
 	}
 }

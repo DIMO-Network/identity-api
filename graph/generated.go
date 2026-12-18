@@ -20287,7 +20287,7 @@ func (ec *executionContext) unmarshalNAccountBy2githubᚗcomᚋDIMOᚑNetworkᚋ
 }
 
 func (ec *executionContext) unmarshalNAddress2githubᚗcomᚋethereumᚋgoᚑethereumᚋcommonᚐAddress(ctx context.Context, v any) (common.Address, error) {
-	res, err := types.UnmarshalAddress(v)
+	res, err := types.UnmarshalAddress(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -20299,7 +20299,7 @@ func (ec *executionContext) marshalNAddress2githubᚗcomᚋethereumᚋgoᚑether
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 	}
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) marshalNAftermarketDevice2ᚕᚖgithubᚗcomᚋDIMOᚑNetworkᚋidentityᚑapiᚋgraphᚋmodelᚐAftermarketDeviceᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AftermarketDevice) graphql.Marshaler {
@@ -20374,7 +20374,7 @@ func (ec *executionContext) marshalNAftermarketDeviceEdge2ᚖgithubᚗcomᚋDIMO
 }
 
 func (ec *executionContext) unmarshalNBigDecimal2ᚖgithubᚗcomᚋericlagergrenᚋdecimalᚐBig(ctx context.Context, v any) (*decimal.Big, error) {
-	res, err := types.UnmarshalBigDecimal(v)
+	res, err := types.UnmarshalBigDecimal(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -20392,11 +20392,11 @@ func (ec *executionContext) marshalNBigDecimal2ᚖgithubᚗcomᚋericlagergren�
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 	}
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) unmarshalNBigInt2ᚖmathᚋbigᚐInt(ctx context.Context, v any) (*big.Int, error) {
-	res, err := types.UnmarshalBigInt(v)
+	res, err := types.UnmarshalBigInt(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -20414,7 +20414,7 @@ func (ec *executionContext) marshalNBigInt2ᚖmathᚋbigᚐInt(ctx context.Conte
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 	}
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) unmarshalNBoolean2bool(ctx context.Context, v any) (bool, error) {
@@ -20434,7 +20434,7 @@ func (ec *executionContext) marshalNBoolean2bool(ctx context.Context, sel ast.Se
 }
 
 func (ec *executionContext) unmarshalNBytes2ᚕbyte(ctx context.Context, v any) ([]byte, error) {
-	res, err := types.UnmarshalBytes(v)
+	res, err := types.UnmarshalBytes(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -20452,7 +20452,7 @@ func (ec *executionContext) marshalNBytes2ᚕbyte(ctx context.Context, sel ast.S
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 	}
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) marshalNConnection2githubᚗcomᚋDIMOᚑNetworkᚋidentityᚑapiᚋgraphᚋmodelᚐConnection(ctx context.Context, sel ast.SelectionSet, v model.Connection) graphql.Marshaler {
@@ -21690,7 +21690,7 @@ func (ec *executionContext) unmarshalOAddress2ᚖgithubᚗcomᚋethereumᚋgoᚑ
 	if v == nil {
 		return nil, nil
 	}
-	res, err := types.UnmarshalAddress(v)
+	res, err := types.UnmarshalAddress(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -21699,9 +21699,8 @@ func (ec *executionContext) marshalOAddress2ᚖgithubᚗcomᚋethereumᚋgoᚑet
 		return graphql.Null
 	}
 	_ = sel
-	_ = ctx
 	res := types.MarshalAddress(*v)
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) marshalOAftermarketDevice2ᚖgithubᚗcomᚋDIMOᚑNetworkᚋidentityᚑapiᚋgraphᚋmodelᚐAftermarketDevice(ctx context.Context, sel ast.SelectionSet, v *model.AftermarketDevice) graphql.Marshaler {
@@ -21730,7 +21729,7 @@ func (ec *executionContext) unmarshalOBigInt2ᚖmathᚋbigᚐInt(ctx context.Con
 	if v == nil {
 		return nil, nil
 	}
-	res, err := types.UnmarshalBigInt(v)
+	res, err := types.UnmarshalBigInt(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -21739,9 +21738,8 @@ func (ec *executionContext) marshalOBigInt2ᚖmathᚋbigᚐInt(ctx context.Conte
 		return graphql.Null
 	}
 	_ = sel
-	_ = ctx
 	res := types.MarshalBigInt(v)
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) unmarshalOBoolean2bool(ctx context.Context, v any) (bool, error) {
@@ -21778,7 +21776,7 @@ func (ec *executionContext) unmarshalOBytes2ᚕbyte(ctx context.Context, v any) 
 	if v == nil {
 		return nil, nil
 	}
-	res, err := types.UnmarshalBytes(v)
+	res, err := types.UnmarshalBytes(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -21787,9 +21785,8 @@ func (ec *executionContext) marshalOBytes2ᚕbyte(ctx context.Context, sel ast.S
 		return graphql.Null
 	}
 	_ = sel
-	_ = ctx
 	res := types.MarshalBytes(v)
-	return res
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) marshalOConnection2ᚖgithubᚗcomᚋDIMOᚑNetworkᚋidentityᚑapiᚋgraphᚋmodelᚐConnection(ctx context.Context, sel ast.SelectionSet, v *model.Connection) graphql.Marshaler {
