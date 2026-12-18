@@ -1,7 +1,9 @@
+// Package types holds identity-api's custom GraphQL scalars. Their parse
+// errors are the caller's fault, so they are coded BAD_USER_INPUT: clients can
+// tell them apart, and the error presenter logs them at warn, not error.
 package types
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -11,6 +13,8 @@ import (
 	"github.com/ericlagergren/decimal"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	"github.com/DIMO-Network/identity-api/internal/apierr"
 )
 
 var zeroAddress common.Address
@@ -24,11 +28,11 @@ func MarshalAddress(addr common.Address) graphql.Marshaler {
 func UnmarshalAddress(v interface{}) (common.Address, error) {
 	s, ok := v.(string)
 	if !ok {
-		return zeroAddress, fmt.Errorf("type %T not a string", v)
+		return zeroAddress, apierr.BadInputf("type %T not a string", v)
 	}
 
 	if !common.IsHexAddress(s) {
-		return zeroAddress, errors.New("not a valid hex address")
+		return zeroAddress, apierr.BadInput("not a valid hex address")
 	}
 
 	return common.HexToAddress(s), nil
@@ -43,7 +47,7 @@ func MarshalBytes(b []byte) graphql.Marshaler {
 func UnmarshalBytes(v interface{}) ([]byte, error) {
 	s, ok := v.(string)
 	if !ok {
-		return nil, fmt.Errorf("type %T not a string", v)
+		return nil, apierr.BadInputf("type %T not a string", v)
 	}
 
 	// TODO(elffjs): A bit hacky. We want the nice feedback from hexutil, but
@@ -52,7 +56,12 @@ func UnmarshalBytes(v interface{}) ([]byte, error) {
 		s = "0x" + s
 	}
 
-	return hexutil.Decode(s)
+	b, err := hexutil.Decode(s)
+	if err != nil {
+		// hexutil's errors are fixed strings about the input ("hex string of odd length").
+		return nil, apierr.BadInput(err.Error())
+	}
+	return b, nil
 }
 
 func MarshalBigInt(x *big.Int) graphql.Marshaler {
@@ -64,12 +73,12 @@ func MarshalBigInt(x *big.Int) graphql.Marshaler {
 func UnmarshalBigInt(v any) (*big.Int, error) {
 	s, ok := v.(string)
 	if !ok {
-		return nil, fmt.Errorf("type %T not a string", v)
+		return nil, apierr.BadInputf("type %T not a string", v)
 	}
 
 	x, ok := new(big.Int).SetString(s, 10)
 	if !ok {
-		return nil, errors.New("not a valid decimal integer")
+		return nil, apierr.BadInput("not a valid decimal integer")
 	}
 
 	return x, nil
@@ -84,12 +93,12 @@ func MarshalBigDecimal(x *decimal.Big) graphql.Marshaler {
 func UnmarshalBigDecimal(v any) (*decimal.Big, error) {
 	s, ok := v.(string)
 	if !ok {
-		return nil, fmt.Errorf("type %T not a string", v)
+		return nil, apierr.BadInputf("type %T not a string", v)
 	}
 
 	x, ok := new(decimal.Big).SetString(s)
 	if !ok {
-		return nil, errors.New("not a valid decimal number")
+		return nil, apierr.BadInput("not a valid decimal number")
 	}
 
 	return x, nil
