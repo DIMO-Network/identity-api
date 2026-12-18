@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/identity-api
   pullPolicy: IfNotPresent
-  tag: bf97d7d
+  tag: 3af9099
 imagePullSecrets: []
 nameOverride: ''
 fullnameOverride: ''
