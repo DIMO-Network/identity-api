@@ -243,6 +243,12 @@ func TestErrorPolicyLogLevels(t *testing.T) {
 				wantCode:  errorhandler.CodeBadUserInput,
 			},
 			{
+				name:      "bad scalar argument is warn",
+				query:     `{vehicles(first: 1, filterBy: {owner: "0xnope"}) {totalCount}}`,
+				wantLevel: "warn",
+				wantCode:  errorhandler.CodeBadUserInput,
+			},
+			{
 				name:      "validation failure is debug",
 				query:     `{vehicle(tokenId: 5) {noSuchField}}`,
 				wantLevel: "debug",
