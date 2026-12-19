@@ -1,6 +1,10 @@
 package graph
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/99designs/gqlgen/graphql/executor"
@@ -21,15 +25,17 @@ const (
 	maxGraphQLBodyBytes = 1 << 20
 )
 
-// cappedValidationRules is the default rule set with each rule's error
-// reporting capped per call: the first maxValidationErrors are reported, then
-// one summary error. Dropped errors never build their messages. Rules run on
-// one goroutine per validation, so the counter is a plain int.
+// cappedValidationRules is the default rule set with one error budget shared
+// by every rule: the first maxValidationErrors are reported, then one summary
+// error. Dropped errors never build their messages. gqlgen calls this func
+// once per validation (executor.go: defaultRulesFn() on each uncached parse),
+// so the counter is scoped to one validation of one document. Rules run
+// sequentially on one goroutine, so a plain int is safe.
 func cappedValidationRules() *rules.Rules {
+	n := 0
 	capped := rules.NewRules()
 	for name, fn := range rules.NewDefaultRules().GetInner() {
 		capped.AddRule(name, func(ev *core.Events, add core.AddErrFunc) {
-			n := 0
 			fn(ev, func(opts ...core.ErrorOption) {
 				n++
 				switch {
@@ -60,18 +66,35 @@ func ApplyQueryLimits(t QueryLimitsTarget) {
 		v.SetValidationRulesFn(cappedValidationRules)
 	case *executor.Executor:
 		v.SetDefaultRulesFn(cappedValidationRules)
+	default:
+		// A new entry point must not silently skip the error cap.
+		panic(fmt.Sprintf("graph.ApplyQueryLimits: unsupported target %T", t))
 	}
 }
 
 // LimitBodyBytes refuses requests whose body exceeds maxGraphQLBodyBytes with
-// 413: at once when Content-Length says so, otherwise as the body is read.
+// 413, whether or not Content-Length is declared. The body is read up to the
+// cap (a read error other than the cap is a 400) and replayed to next.
 func LimitBodyBytes(next http.Handler) http.Handler {
-	limited := http.MaxBytesHandler(next, maxGraphQLBodyBytes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > maxGraphQLBodyBytes {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		limited.ServeHTTP(w, r)
+		if r.Body != nil && r.Body != http.NoBody {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGraphQLBodyBytes))
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				} else {
+					http.Error(w, "could not read request body", http.StatusBadRequest)
+				}
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+		}
+		next.ServeHTTP(w, r)
 	})
 }

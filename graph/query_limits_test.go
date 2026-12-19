@@ -12,6 +12,9 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/stretchr/testify/require"
+	"github.com/vektah/gqlparser/v2"
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/lexer"
 )
 
 // limitEntryPoints builds the HTTP server and the MCP executor the way main
@@ -92,40 +95,79 @@ func TestQueryLimits_ValidationErrorCap(t *testing.T) {
 	}
 }
 
+func TestQueryLimits_ValidationErrorCapIsTotal(t *testing.T) {
+	_, eps := limitEntryPoints(t)
+
+	// Unknown fields trip one rule, unused variables another; 15 of each is
+	// 30 errors, so the total (not each rule) must be cut at 20 plus summary.
+	var vars, fields strings.Builder
+	for i := range 15 {
+		fmt.Fprintf(&vars, "$v%d: Int ", i)
+		fmt.Fprintf(&fields, "nope%d ", i)
+	}
+	q := fmt.Sprintf("query(%s) { vehicle(tokenId: 1) { %s} }", vars.String(), fields.String())
+
+	var resp gqlResponse
+	require.NoError(t, json.Unmarshal(eps["http"](t, q), &resp))
+	require.Len(t, resp.Errors, maxValidationErrors+1)
+	require.Contains(t, resp.Errors[maxValidationErrors].Message, "too many validation errors")
+
+	// The budget is per validation, not shared across requests.
+	require.NoError(t, json.Unmarshal(eps["http"](t, q), &resp))
+	require.Len(t, resp.Errors, maxValidationErrors+1)
+}
+
+func post(h http.Handler, body string, chunked bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/query", strings.NewReader(body))
+	if chunked {
+		req.ContentLength = -1
+	}
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
 func TestQueryLimits_BodyCap(t *testing.T) {
 	limited, _ := limitEntryPoints(t)
 
-	big := `{"query":"{ __typename }","pad":"` + strings.Repeat("x", maxGraphQLBodyBytes) + `"}`
-	require.Greater(t, len(big), maxGraphQLBodyBytes)
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/query", strings.NewReader(big))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	limited.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	const prefix = `{"query":"{ __typename }","pad":"`
+	pad := func(total int) string {
+		return prefix + strings.Repeat("x", total-len(prefix)-2) + `"}`
+	}
 
-	// A chunked body (no Content-Length) is cut off as it is read; gqlgen
-	// reports the failed read in a 200 response body.
-	req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/query", strings.NewReader(big))
-	req.ContentLength = -1
-	req.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
-	limited.ServeHTTP(rec, req)
-	require.Contains(t, rec.Body.String(), "request body too large")
+	for _, chunked := range []bool{false, true} {
+		over := pad(maxGraphQLBodyBytes + 1)
+		require.Len(t, over, maxGraphQLBodyBytes+1)
+		require.Equal(t, http.StatusRequestEntityTooLarge, post(limited, over, chunked).Code, "chunked=%v", chunked)
 
-	// At the cap exactly, the request is read.
-	ok := `{"query":"{ __typename }"}`
-	req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/query", strings.NewReader(ok))
-	req.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
-	limited.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
+		exact := pad(maxGraphQLBodyBytes)
+		require.Len(t, exact, maxGraphQLBodyBytes)
+		rec := post(limited, exact, chunked)
+		require.Equal(t, http.StatusOK, rec.Code, "chunked=%v", chunked)
+		require.Contains(t, rec.Body.String(), "__typename", "chunked=%v", chunked)
+	}
 }
 
-// TestQueryLimits_RealQueryPasses runs every MCP tool query, and the largest
-// legitimate hand-written shape (many aliased page selections), through the
-// token limit on both entry points.
+func lexTokens(t *testing.T, q string) int {
+	t.Helper()
+	lex := lexer.New(&ast.Source{Input: q})
+	n := 0
+	for {
+		tok, err := lex.ReadToken()
+		require.NoError(t, err)
+		if tok.Kind == lexer.EOF {
+			return n
+		}
+		n++
+	}
+}
+
+// TestQueryLimits_RealQueryPasses checks every MCP tool query, and the largest
+// legitimate hand-written shape (many aliased page selections), against the
+// token limit and the schema, without running resolvers.
 func TestQueryLimits_RealQueryPasses(t *testing.T) {
-	_, eps := limitEntryPoints(t)
+	schema := NewExecutableSchema(Config{Resolvers: &Resolver{}}).Schema()
 
 	queries := map[string]string{}
 	for _, tool := range MCPTools {
@@ -139,11 +181,18 @@ func TestQueryLimits_RealQueryPasses(t *testing.T) {
 	sb.WriteString(" }")
 	queries["aliased-pages"] = sb.String()
 
+	largest := 0
 	for name, q := range queries {
-		for ep, run := range eps {
-			t.Run(name+"/"+ep, func(t *testing.T) {
-				require.NotContains(t, string(run(t, q)), "exceeded token limit")
-			})
-		}
+		largest = max(largest, lexTokens(t, q))
+		_, errs := gqlparser.LoadQueryWithRules(schema, q, cappedValidationRules())
+		require.Empty(t, errs, name)
+	}
+	require.Less(t, largest, maxQueryTokens)
+	t.Logf("largest real query: %d tokens (limit %d)", largest, maxQueryTokens)
+
+	// And the limit itself lets such a query through on both entry points.
+	_, eps := limitEntryPoints(t)
+	for ep, run := range eps {
+		require.NotContains(t, string(run(t, `{ __typename }`)), "exceeded token limit", ep)
 	}
 }
