@@ -5,6 +5,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DIMO-Network/identity-api/graph"
@@ -68,4 +69,15 @@ func TestServer_KeepsGETAndPOST(t *testing.T) {
 	testServer().ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), `"__typename":"Query"`)
+}
+
+// newDefaultServer must carry the shared query limits, or /query would parse
+// and validate unbounded anonymous queries.
+func TestServer_AppliesQueryLimits(t *testing.T) {
+	body := `{"query":"{` + strings.Repeat("__typename ", 3000) + `}"}`
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	testServer().ServeHTTP(rec, req)
+	require.Contains(t, rec.Body.String(), "exceeded token limit")
 }
