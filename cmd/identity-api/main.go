@@ -114,8 +114,8 @@ func main() {
 	mcpWithLoaders := loader.Middleware(dbs, mcpWithLogger, settings, &repoLogger)
 
 	http.Handle("/", playground.Handler("GraphQL playground", "/query"))
-	http.Handle("/query", srv)
-	http.Handle("/mcp", mcpWithLoaders)
+	http.Handle("/query", graph.LimitBodyBytes(srv))
+	http.Handle("/mcp", graph.LimitBodyBytes(mcpWithLoaders))
 
 	logger.Info().Msgf("Server started on port: %d", settings.Port)
 
@@ -177,6 +177,7 @@ func newDefaultServer(es graphql.ExecutableSchema, exts ...graphql.HandlerExtens
 	// Raw resolver errors reach clients as a coded "internal server error"
 	// and are logged whole; the MCP executor gets the same policy.
 	graph.ApplyErrorPolicy(srv)
+	graph.ApplyQueryLimits(srv)
 
 	return srv
 }
