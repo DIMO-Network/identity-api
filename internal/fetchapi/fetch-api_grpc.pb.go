@@ -24,6 +24,7 @@ const (
 	FetchService_GetLatestCloudEvent_FullMethodName      = "/grpc.FetchService/GetLatestCloudEvent"
 	FetchService_ListCloudEvents_FullMethodName          = "/grpc.FetchService/ListCloudEvents"
 	FetchService_ListCloudEventsFromIndex_FullMethodName = "/grpc.FetchService/ListCloudEventsFromIndex"
+	FetchService_GetDefinition_FullMethodName            = "/grpc.FetchService/GetDefinition"
 )
 
 // FetchServiceClient is the client API for FetchService service.
@@ -42,6 +43,10 @@ type FetchServiceClient interface {
 	ListCloudEvents(ctx context.Context, in *ListCloudEventsRequest, opts ...grpc.CallOption) (*ListCloudEventsResponse, error)
 	// ListCloudEventsFromKeys fetches and returns the list of objects that match the specified index key
 	ListCloudEventsFromIndex(ctx context.Context, in *ListCloudEventsFromKeysRequest, opts ...grpc.CallOption) (*ListCloudEventsFromKeysResponse, error)
+	// GetDefinition returns the device definition of a vehicle from its latest
+	// dimo.document.devicedefinition document. It is the only RPC that needs no
+	// bearer token: it returns these fields and nothing else.
+	GetDefinition(ctx context.Context, in *GetDefinitionRequest, opts ...grpc.CallOption) (*GetDefinitionResponse, error)
 }
 
 type fetchServiceClient struct {
@@ -102,6 +107,16 @@ func (c *fetchServiceClient) ListCloudEventsFromIndex(ctx context.Context, in *L
 	return out, nil
 }
 
+func (c *fetchServiceClient) GetDefinition(ctx context.Context, in *GetDefinitionRequest, opts ...grpc.CallOption) (*GetDefinitionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDefinitionResponse)
+	err := c.cc.Invoke(ctx, FetchService_GetDefinition_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FetchServiceServer is the server API for FetchService service.
 // All implementations must embed UnimplementedFetchServiceServer
 // for forward compatibility.
@@ -118,6 +133,10 @@ type FetchServiceServer interface {
 	ListCloudEvents(context.Context, *ListCloudEventsRequest) (*ListCloudEventsResponse, error)
 	// ListCloudEventsFromKeys fetches and returns the list of objects that match the specified index key
 	ListCloudEventsFromIndex(context.Context, *ListCloudEventsFromKeysRequest) (*ListCloudEventsFromKeysResponse, error)
+	// GetDefinition returns the device definition of a vehicle from its latest
+	// dimo.document.devicedefinition document. It is the only RPC that needs no
+	// bearer token: it returns these fields and nothing else.
+	GetDefinition(context.Context, *GetDefinitionRequest) (*GetDefinitionResponse, error)
 	mustEmbedUnimplementedFetchServiceServer()
 }
 
@@ -142,6 +161,9 @@ func (UnimplementedFetchServiceServer) ListCloudEvents(context.Context, *ListClo
 }
 func (UnimplementedFetchServiceServer) ListCloudEventsFromIndex(context.Context, *ListCloudEventsFromKeysRequest) (*ListCloudEventsFromKeysResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListCloudEventsFromIndex not implemented")
+}
+func (UnimplementedFetchServiceServer) GetDefinition(context.Context, *GetDefinitionRequest) (*GetDefinitionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDefinition not implemented")
 }
 func (UnimplementedFetchServiceServer) mustEmbedUnimplementedFetchServiceServer() {}
 func (UnimplementedFetchServiceServer) testEmbeddedByValue()                      {}
@@ -254,6 +276,24 @@ func _FetchService_ListCloudEventsFromIndex_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FetchService_GetDefinition_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDefinitionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FetchServiceServer).GetDefinition(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FetchService_GetDefinition_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FetchServiceServer).GetDefinition(ctx, req.(*GetDefinitionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FetchService_ServiceDesc is the grpc.ServiceDesc for FetchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -280,6 +320,10 @@ var FetchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListCloudEventsFromIndex",
 			Handler:    _FetchService_ListCloudEventsFromIndex_Handler,
+		},
+		{
+			MethodName: "GetDefinition",
+			Handler:    _FetchService_GetDefinition_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
