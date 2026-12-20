@@ -19,6 +19,7 @@ import (
 	"github.com/DIMO-Network/identity-api/internal/loader"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
 	"github.com/DIMO-Network/identity-api/internal/services"
+	"github.com/DIMO-Network/server-garage/pkg/fibercommon"
 	"github.com/DIMO-Network/server-garage/pkg/mcpserver"
 	"github.com/DIMO-Network/shared/pkg/db"
 	"github.com/DIMO-Network/shared/pkg/kafka"
@@ -142,6 +143,7 @@ func serveMonitoring(port string, logger *zerolog.Logger) *fiber.App {
 	logger.Info().Str("port", port).Msg("Starting monitoring web server.")
 
 	monApp := fiber.New(fiber.Config{DisableStartupMessage: true})
+	monApp.Use(fibercommon.DecompressionLimit(0))
 
 	monApp.Get("/", func(c *fiber.Ctx) error { return nil })
 	monApp.Get("/metrics", adaptor.HTTPHandler(promhttp.Handler()))
