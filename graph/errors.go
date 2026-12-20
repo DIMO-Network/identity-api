@@ -111,5 +111,6 @@ func NewMCPExecutor(es graphql.ExecutableSchema, exts ...graphql.HandlerExtensio
 			e.Use(ext)
 		}
 		ApplyErrorPolicy(e)
+		ApplyQueryLimits(e)
 	})
 }
