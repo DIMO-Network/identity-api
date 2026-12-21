@@ -5,6 +5,10 @@ on:
 env:
   GOPRIVATE: github.com/DIMO-Network
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+permissions:
+  contents: read
+
 jobs:
   golangci:
     runs-on: ubuntu-latest
