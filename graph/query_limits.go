@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/executor"
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/vektah/gqlparser/v2/validator/core"
@@ -53,14 +54,18 @@ func cappedValidationRules() *rules.Rules {
 // QueryLimitsTarget is satisfied by the HTTP GraphQL server and the MCP
 // executor's *executor.Executor.
 type QueryLimitsTarget interface {
+	Use(graphql.HandlerExtension)
 	SetParserTokenLimit(int)
 }
 
-// ApplyQueryLimits installs the parser token limit and the validation error
-// cap on every GraphQL entry point (HTTP and MCP). Do not combine it with
+// ApplyQueryLimits installs the parser token limit, the query size limits and
+// the validation error cap on every GraphQL entry point (HTTP and MCP). Call it
+// after AutomaticPersistedQuery is installed: that extension fills in the query
+// whose size is checked. Do not combine it with
 // SetDisableSuggestion: gqlgen would then re-add its own, uncapped rules.
 func ApplyQueryLimits(t QueryLimitsTarget) {
 	t.SetParserTokenLimit(maxQueryTokens)
+	t.Use(querySizeLimit{})
 	switch v := t.(type) {
 	case *handler.Server:
 		v.SetValidationRulesFn(cappedValidationRules)

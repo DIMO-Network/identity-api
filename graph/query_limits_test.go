@@ -69,11 +69,11 @@ func TestQueryLimits_TokenLimit(t *testing.T) {
 func TestQueryLimits_ValidationErrorCap(t *testing.T) {
 	_, eps := limitEntryPoints(t)
 
-	// 600 fields under one alias, alternating between two different fields:
+	// 200 fields under one alias, alternating between two different fields:
 	// every pair conflicts, so uncapped validation reports ~n^2/4 errors.
 	var sb strings.Builder
 	sb.WriteString("{ vehicle(tokenId: 1) {")
-	sb.WriteString(strings.Repeat(" a:tokenId a:owner", 300))
+	sb.WriteString(strings.Repeat(" a:tokenId a:owner", 100))
 	sb.WriteString(" } }")
 
 	for name, run := range eps {

@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -80,4 +83,31 @@ func TestServer_AppliesQueryLimits(t *testing.T) {
 	rec := httptest.NewRecorder()
 	testServer().ServeHTTP(rec, req)
 	require.Contains(t, rec.Body.String(), "exceeded token limit")
+}
+
+// A persisted query is checked when it is used by its hash too: the hash
+// request carries no query of its own.
+func TestServer_LimitsPersistedQueries(t *testing.T) {
+	send := func(srv http.Handler, query, hash string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]any{
+			"query":      query,
+			"extensions": map[string]any{"persistedQuery": map[string]any{"version": 1, "sha256Hash": hash}},
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/query", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	for query, want := range map[string]string{
+		"{ __typename }": `"__typename":"Query"`,
+		"{ " + strings.Repeat("__typename ", 400) + "}": "the same fields too many times",
+	} {
+		srv := testServer()
+		sum := sha256.Sum256([]byte(query))
+		hash := hex.EncodeToString(sum[:])
+		require.Contains(t, send(srv, query, hash).Body.String(), want)
+		require.Contains(t, send(srv, "", hash).Body.String(), want)
+	}
 }
