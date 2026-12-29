@@ -2,10 +2,12 @@ package base
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"strings"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/DIMO-Network/identity-api/internal/config"
 	"github.com/DIMO-Network/shared/pkg/db"
 	"github.com/rs/zerolog"
@@ -94,4 +96,19 @@ func decodeGlobalToken(token string) (string, []byte, error) {
 		return "", nil, errInvalidToken
 	}
 	return parts[0], data, nil
+}
+
+// TotalCountRequested reports whether the GraphQL field being resolved selects
+// totalCount, so that a connection can skip its COUNT query when it does not.
+// Outside of a GraphQL field resolver it reports true.
+func TotalCountRequested(ctx context.Context) bool {
+	if graphql.GetFieldContext(ctx) == nil || !graphql.HasOperationContext(ctx) {
+		return true
+	}
+	for _, f := range graphql.CollectFieldsCtx(ctx, nil) {
+		if f.Name == "totalCount" {
+			return true
+		}
+	}
+	return false
 }
