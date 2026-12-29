@@ -42,6 +42,19 @@ const queryCost = 10_000
 // default limit.
 const nestedQueryCost = 100
 
+// perRowQueryFields are the nested fields, other than connections, whose
+// resolvers query the database once per parent row instead of through a
+// batching loader. Keyed by "Type.field".
+var perRowQueryFields = map[string]bool{
+	"Vehicle.earnings":           true,
+	"Vehicle.sacd":               true,
+	"AftermarketDevice.earnings": true,
+}
+
+// connectionEntityType is a schema type whose name ends in Connection but
+// which is a vehicle connection entity, not a page of results.
+const connectionEntityType = "Connection"
+
 // queryTypeName is the schema's root query type.
 const queryTypeName = "Query"
 
@@ -59,7 +72,8 @@ const queryTypeName = "Query"
 // totalCount is selected. A top-level field adds queryCost per query. A
 // nested connection runs its query and COUNT once per parent row, so it adds
 // nestedQueryCost per query inside its parent's page multiplier. Other nested
-// fields are served by batching loaders and add nothing beyond their cost.
+// fields are served by batching loaders, except the few in perRowQueryFields,
+// which query once per row and add nestedQueryCost.
 type ComplexityLimit struct {
 	Max int
 }
@@ -179,15 +193,32 @@ func (w *costWalker) fieldCost(f *ast.Field, depth int) int {
 		cost = satAdd(cost, queryCost)
 	case connection:
 		cost = satAdd(cost, 2*nestedQueryCost)
+	case isPerRowQuery(f):
+		cost = satAdd(cost, nestedQueryCost)
 	}
 	return cost
 }
 
-// isConnection reports whether f is a paginated connection: one that takes
-// first or last.
+// isConnection reports whether f returns a page of results: it takes first or
+// last, or its type is a *Connection page type.
 func isConnection(f *ast.Field) bool {
-	return f.Definition != nil &&
-		(f.Definition.Arguments.ForName("first") != nil || f.Definition.Arguments.ForName("last") != nil)
+	if f.Definition == nil {
+		return false
+	}
+	if takesPageArgs(f) {
+		return true
+	}
+	name := f.Definition.Type.Name()
+	return strings.HasSuffix(name, "Connection") && name != connectionEntityType
+}
+
+func takesPageArgs(f *ast.Field) bool {
+	return f.Definition.Arguments.ForName("first") != nil || f.Definition.Arguments.ForName("last") != nil
+}
+
+// isPerRowQuery reports whether f is one of perRowQueryFields.
+func isPerRowQuery(f *ast.Field) bool {
+	return f.ObjectDefinition != nil && perRowQueryFields[f.ObjectDefinition.Name+"."+f.Name]
 }
 
 // isRootField reports whether f is a field of the root query type, other
@@ -198,12 +229,16 @@ func isRootField(f *ast.Field) bool {
 
 // pageSize is how many items a paginated field can return: its first or last
 // argument, capped at the maximum page size, or the maximum when neither is
-// set. Fields without those arguments count once.
+// set. A connection with no page arguments, which returns everything, counts
+// the maximum. Other fields count once.
 func pageSize(f *ast.Field, vars map[string]any) int {
 	if f.Definition == nil {
 		return 1
 	}
-	if f.Definition.Arguments.ForName("first") == nil && f.Definition.Arguments.ForName("last") == nil {
+	if !takesPageArgs(f) {
+		if isConnection(f) {
+			return base.MaxPageSize
+		}
 		return 1
 	}
 	args := f.ArgumentMap(vars)

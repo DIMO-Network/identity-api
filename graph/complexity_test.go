@@ -113,6 +113,18 @@ fragment C on VehicleConnection { totalCount }`,
 			want: 2*queryCost + 1 + 2*(1+(2*nestedQueryCost+1+1)),
 		},
 		{
+			name:  "a per-row query field pays nestedQueryCost per parent row",
+			query: `{ vehicles(first: 2) { nodes { earnings { totalTokens } } } }`,
+			// vehicles: 2 queries + 1 + 2 * (nodes: 1 + (earnings: nested query + 1 + 1))
+			want: 2*queryCost + 1 + 2*(1+(nestedQueryCost+1+1)),
+		},
+		{
+			name:  "a connection without page arguments counts the maximum page",
+			query: `{ manufacturers { nodes { tokenId } } }`,
+			// manufacturers: 2 queries + 1 + 100 * (nodes: 1 + 1)
+			want: 2*queryCost + 1 + 100*2,
+		},
+		{
 			name:  "__typename is not a query",
 			query: `{ __typename }`,
 			want:  1,
@@ -224,4 +236,18 @@ func TestComplexityManyTopLevelFields(t *testing.T) {
 	// A single full page with nested connections stays well under the limit.
 	full := `{ vehicles(first: 100) { totalCount nodes { tokenId owner sacds(first: 10) { nodes { grantee permissions } } } } }`
 	assert.Less(t, complexityOf(t, full, nil), defaultLimit/4)
+}
+
+func TestComplexityPerRowFieldsUnderFullPage(t *testing.T) {
+	const defaultLimit = 250_000
+	var b strings.Builder
+	b.WriteString("{ vehicles(first: 100) { nodes {")
+	for i := range 30 {
+		fmt.Fprintf(&b, " e%d: earnings { totalTokens }", i)
+	}
+	b.WriteString(" } } }")
+	assert.Greater(t, complexityOf(t, b.String(), nil), defaultLimit)
+
+	one := `{ vehicles(first: 100) { nodes { tokenId earnings { totalTokens } } } }`
+	assert.Less(t, complexityOf(t, one, nil), defaultLimit/4)
 }
