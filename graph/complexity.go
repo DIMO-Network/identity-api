@@ -43,11 +43,14 @@ const queryCost = 10_000
 const nestedQueryCost = 100
 
 // perRowQueryFields are the nested fields, other than connections, whose
-// resolvers query the database once per parent row instead of through a
-// batching loader. Keyed by "Type.field".
+// resolvers make a backend call once per parent row: a database query not
+// batched by a loader, or a lookup that a loader deduplicates but still makes
+// once per distinct row (Vehicle.definition calls fetch-api per vehicle).
+// Keyed by "Type.field".
 var perRowQueryFields = map[string]bool{
 	"Vehicle.earnings":           true,
 	"Vehicle.sacd":               true,
+	"Vehicle.definition":         true,
 	"AftermarketDevice.earnings": true,
 }
 
@@ -73,7 +76,7 @@ const queryTypeName = "Query"
 // nested connection runs its query and COUNT once per parent row, so it adds
 // nestedQueryCost per query inside its parent's page multiplier. Other nested
 // fields are served by batching loaders, except the few in perRowQueryFields,
-// which query once per row and add nestedQueryCost.
+// which make a backend call once per row and add nestedQueryCost.
 type ComplexityLimit struct {
 	Max int
 }

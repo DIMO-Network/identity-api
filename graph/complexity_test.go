@@ -251,3 +251,15 @@ func TestComplexityPerRowFieldsUnderFullPage(t *testing.T) {
 	one := `{ vehicles(first: 100) { nodes { tokenId earnings { totalTokens } } } }`
 	assert.Less(t, complexityOf(t, one, nil), defaultLimit/4)
 }
+
+func TestComplexityDefinitionPerRow(t *testing.T) {
+	const defaultLimit = 250_000
+	// definition makes a lookup per vehicle, so a page of vehicles pays for
+	// each, and two nested full pages exceed the limit.
+	page := `{ vehicles(first: 100) { nodes { definition { id } } } }`
+	assert.Equal(t, 2*queryCost+1+100*(1+(nestedQueryCost+1+1)), complexityOf(t, page, nil))
+	assert.Less(t, complexityOf(t, page, nil), defaultLimit/4)
+
+	nested := `{ manufacturers { nodes { aftermarketDevices(first: 100) { nodes { vehicle { definition { id } } } } } } }`
+	assert.Greater(t, complexityOf(t, nested, nil), defaultLimit)
+}
