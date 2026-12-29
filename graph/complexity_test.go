@@ -43,57 +43,62 @@ func TestOperationComplexity(t *testing.T) {
 			name:  "a page multiplies its selections",
 			query: `{ vehicles(first: 10) { nodes { tokenId owner } } }`,
 			// vehicles: one query + 1 + 10 * (nodes: 1 + 2)
-			want: queryCost + 31,
+			want: 2*queryCost + 31,
 		},
 		{
 			name:  "page size from a variable",
 			query: `query($n: Int) { vehicles(first: $n) { nodes { tokenId } } }`,
 			vars:  map[string]any{"n": int64(5)},
-			want:  queryCost + 11,
+			want:  2*queryCost + 11,
 		},
 		{
 			name:  "last counts like first",
 			query: `{ vehicles(last: 4) { nodes { tokenId } } }`,
-			want:  queryCost + 9,
+			want:  2*queryCost + 9,
 		},
 		{
 			name:  "no page size counts the maximum",
 			query: `{ vehicles { nodes { tokenId } } }`,
-			want:  queryCost + 201,
+			want:  2*queryCost + 201,
 		},
 		{
 			name:  "oversized page counts the maximum",
 			query: `{ vehicles(first: 100000) { nodes { tokenId } } }`,
-			want:  queryCost + 201,
+			want:  2*queryCost + 201,
 		},
 		{
 			name:  "nested pages multiply",
 			query: `{ vehicles(first: 100) { nodes { sacds(first: 100) { nodes { grantee } } } } }`,
 			// vehicles: 1 + 100 * (nodes: 1 + (sacds: 1 + 100 * (nodes: 1 + 1)))
-			want: queryCost + 1 + 100*(1+(1+100*2)),
+			want: 2*queryCost + 1 + 100*(1+(1+100*2+2*nestedQueryCost)),
 		},
 		{
 			name: "fragments count",
 			query: `query { vehicles(first: 2) { nodes { ...V } } }
 fragment V on Vehicle { tokenId owner }`,
-			want: queryCost + 7,
+			want: 2*queryCost + 7,
 		},
 		{
 			name:  "each top-level field is a query",
 			query: `{ a: vehicles(first: 1) { nodes { tokenId } } b: vehicles(first: 1) { nodes { tokenId } } c: vehicles(first: 1) { nodes { tokenId } } }`,
-			want:  3 * (queryCost + 1 + 1*(1+1)),
+			want:  3 * (2*queryCost + 1 + 1*(1+1)),
 		},
 		{
 			name:  "totalCount on a full page is one COUNT, not one per row",
 			query: `{ vehicles(first: 100) { totalCount nodes { tokenId } } }`,
-			// vehicles: one query + COUNT query + 1 + 100 * (totalCount 1 + nodes: 1 + 1)
+			// vehicles: page query + COUNT query + 1 + 100 * (totalCount 1 + nodes: 1 + 1)
 			want: 2*queryCost + 1 + 100*3,
 		},
 		{
-			name:  "totalCount on a top-level connection is a second query",
+			name:  "a top-level connection pays for its COUNT",
 			query: `{ vehicles(first: 1) { totalCount } }`,
-			// vehicles: one query + COUNT query + 1 + 1 * (totalCount: 1)
+			// vehicles: page query + COUNT query + 1 + 1 * (totalCount: 1)
 			want: 2*queryCost + 1 + 1,
+		},
+		{
+			name:  "the COUNT is paid without totalCount too",
+			query: `{ vehicles(first: 1) { nodes { tokenId } } }`,
+			want:  2*queryCost + 1 + (1 + 1),
 		},
 		{
 			name: "totalCount through a fragment on a top-level connection",
@@ -102,10 +107,10 @@ fragment C on VehicleConnection { totalCount }`,
 			want: 2*queryCost + 1 + 1,
 		},
 		{
-			name:  "nested totalCount is not charged as a query",
+			name:  "a nested connection pays nestedQueryCost per parent row",
 			query: `{ vehicles(first: 2) { nodes { sacds(first: 1) { totalCount } } } }`,
-			// vehicles: one query + 1 + 2 * (nodes: 1 + (sacds: 1 + 1 * 1))
-			want: queryCost + 1 + 2*(1+(1+1)),
+			// vehicles: 2 queries + 1 + 2 * (nodes: 1 + (sacds: 2 nested queries + 1 + 1 * 1))
+			want: 2*queryCost + 1 + 2*(1+(2*nestedQueryCost+1+1)),
 		},
 		{
 			name:  "__typename is not a query",
@@ -218,5 +223,5 @@ func TestComplexityManyTopLevelFields(t *testing.T) {
 
 	// A single full page with nested connections stays well under the limit.
 	full := `{ vehicles(first: 100) { totalCount nodes { tokenId owner sacds(first: 10) { nodes { grantee permissions } } } } }`
-	assert.Less(t, complexityOf(t, full, nil), defaultLimit)
+	assert.Less(t, complexityOf(t, full, nil), defaultLimit/4)
 }

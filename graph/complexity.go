@@ -31,11 +31,16 @@ const complexityLogAbove = 2500
 // maxComplexity caps the computed cost so deep nesting cannot overflow.
 const maxComplexity = math.MaxInt32
 
-// queryCost is charged for each database query an operation is sure to make
-// beyond the rows it returns: one per top-level field, and one more for
-// totalCount on a top-level connection. At the default limit of 250,000 an
-// operation can make about two dozen such queries.
+// queryCost is charged for each database query a top-level field makes: one
+// for the field, and one more for a connection's COUNT. At the default limit
+// of 250,000 an operation can hold about a dozen top-level connections.
 const queryCost = 10_000
+
+// nestedQueryCost is charged for each query a nested connection makes per
+// parent row: its page and its COUNT. It is smaller than queryCost so a full
+// page of vehicles with a nested connection under each stays well under the
+// default limit.
+const nestedQueryCost = 100
 
 // queryTypeName is the schema's root query type.
 const queryTypeName = "Query"
@@ -49,9 +54,12 @@ const queryTypeName = "Query"
 // connections therefore cost what they can fetch: vehicles(first: 100) with
 // sacds(first: 100) under it is 10,000 rows, not two fields.
 //
-// Each top-level field also runs a database query of its own, and totalCount
-// on a top-level connection runs a COUNT over the same filter. Each of those
-// queries adds queryCost, outside the page multiplier.
+// Each top-level field also runs a database query of its own, and a
+// connection runs a COUNT over the same filter as well, whether or not
+// totalCount is selected. A top-level field adds queryCost per query. A
+// nested connection runs its query and COUNT once per parent row, so it adds
+// nestedQueryCost per query inside its parent's page multiplier. Other nested
+// fields are served by batching loaders and add nothing beyond their cost.
 type ComplexityLimit struct {
 	Max int
 }
@@ -163,46 +171,29 @@ func (w *costWalker) fragmentCost(s *ast.FragmentSpread, depth int) int {
 func (w *costWalker) fieldCost(f *ast.Field, depth int) int {
 	children := w.selectionCost(f.SelectionSet, depth+1)
 	cost := satAdd(1, satMul(children, pageSize(f, w.vars)))
-	if isRootField(f) {
+	connection := isConnection(f)
+	switch {
+	case isRootField(f) && connection:
+		cost = satAdd(cost, 2*queryCost)
+	case isRootField(f):
 		cost = satAdd(cost, queryCost)
-		if selectsField(f.SelectionSet, "totalCount", map[string]bool{}) {
-			cost = satAdd(cost, queryCost)
-		}
+	case connection:
+		cost = satAdd(cost, 2*nestedQueryCost)
 	}
 	return cost
+}
+
+// isConnection reports whether f is a paginated connection: one that takes
+// first or last.
+func isConnection(f *ast.Field) bool {
+	return f.Definition != nil &&
+		(f.Definition.Arguments.ForName("first") != nil || f.Definition.Arguments.ForName("last") != nil)
 }
 
 // isRootField reports whether f is a field of the root query type, other
 // than an introspection field such as __typename or __schema.
 func isRootField(f *ast.Field) bool {
 	return f.ObjectDefinition != nil && f.ObjectDefinition.Name == queryTypeName && !strings.HasPrefix(f.Name, "__")
-}
-
-// selectsField reports whether set selects a field called name directly,
-// counting fields reached through inline fragments and fragment spreads.
-// seen keeps a fragment from being walked twice.
-func selectsField(set ast.SelectionSet, name string, seen map[string]bool) bool {
-	for _, sel := range set {
-		switch s := sel.(type) {
-		case *ast.Field:
-			if s.Name == name {
-				return true
-			}
-		case *ast.InlineFragment:
-			if selectsField(s.SelectionSet, name, seen) {
-				return true
-			}
-		case *ast.FragmentSpread:
-			if s.Definition == nil || seen[s.Name] {
-				continue
-			}
-			seen[s.Name] = true
-			if selectsField(s.Definition.SelectionSet, name, seen) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // pageSize is how many items a paginated field can return: its first or last
