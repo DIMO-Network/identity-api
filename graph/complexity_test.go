@@ -37,46 +37,85 @@ func TestOperationComplexity(t *testing.T) {
 		{
 			name:  "one vehicle",
 			query: `{ vehicle(tokenId: 1) { tokenId owner } }`,
-			want:  3,
+			want:  queryCost + 3,
 		},
 		{
 			name:  "a page multiplies its selections",
 			query: `{ vehicles(first: 10) { nodes { tokenId owner } } }`,
-			// vehicles: 1 + 10 * (nodes: 1 + 2)
-			want: 31,
+			// vehicles: one query + 1 + 10 * (nodes: 1 + 2)
+			want: queryCost + 31,
 		},
 		{
 			name:  "page size from a variable",
 			query: `query($n: Int) { vehicles(first: $n) { nodes { tokenId } } }`,
 			vars:  map[string]any{"n": int64(5)},
-			want:  11,
+			want:  queryCost + 11,
 		},
 		{
 			name:  "last counts like first",
 			query: `{ vehicles(last: 4) { nodes { tokenId } } }`,
-			want:  9,
+			want:  queryCost + 9,
 		},
 		{
 			name:  "no page size counts the maximum",
 			query: `{ vehicles { nodes { tokenId } } }`,
-			want:  201,
+			want:  queryCost + 201,
 		},
 		{
 			name:  "oversized page counts the maximum",
 			query: `{ vehicles(first: 100000) { nodes { tokenId } } }`,
-			want:  201,
+			want:  queryCost + 201,
 		},
 		{
 			name:  "nested pages multiply",
 			query: `{ vehicles(first: 100) { nodes { sacds(first: 100) { nodes { grantee } } } } }`,
 			// vehicles: 1 + 100 * (nodes: 1 + (sacds: 1 + 100 * (nodes: 1 + 1)))
-			want: 1 + 100*(1+(1+100*2)),
+			want: queryCost + 1 + 100*(1+(1+100*2)),
 		},
 		{
 			name: "fragments count",
 			query: `query { vehicles(first: 2) { nodes { ...V } } }
 fragment V on Vehicle { tokenId owner }`,
-			want: 7,
+			want: queryCost + 7,
+		},
+		{
+			name:  "each top-level field is a query",
+			query: `{ a: vehicles(first: 1) { nodes { tokenId } } b: vehicles(first: 1) { nodes { tokenId } } c: vehicles(first: 1) { nodes { tokenId } } }`,
+			want:  3 * (queryCost + 1 + 1*(1+1)),
+		},
+		{
+			name:  "totalCount on a full page is one COUNT, not one per row",
+			query: `{ vehicles(first: 100) { totalCount nodes { tokenId } } }`,
+			// vehicles: one query + COUNT query + 1 + 100 * (totalCount 1 + nodes: 1 + 1)
+			want: 2*queryCost + 1 + 100*3,
+		},
+		{
+			name:  "totalCount on a top-level connection is a second query",
+			query: `{ vehicles(first: 1) { totalCount } }`,
+			// vehicles: one query + COUNT query + 1 + 1 * (totalCount: 1)
+			want: 2*queryCost + 1 + 1,
+		},
+		{
+			name: "totalCount through a fragment on a top-level connection",
+			query: `query { vehicles(first: 1) { ...C } }
+fragment C on VehicleConnection { totalCount }`,
+			want: 2*queryCost + 1 + 1,
+		},
+		{
+			name:  "nested totalCount is not charged as a query",
+			query: `{ vehicles(first: 2) { nodes { sacds(first: 1) { totalCount } } } }`,
+			// vehicles: one query + 1 + 2 * (nodes: 1 + (sacds: 1 + 1 * 1))
+			want: queryCost + 1 + 2*(1+(1+1)),
+		},
+		{
+			name:  "__typename is not a query",
+			query: `{ __typename }`,
+			want:  1,
+		},
+		{
+			name:  "top-level fields inside a fragment are charged",
+			query: `{ ... on Query { vehicle(tokenId: 1) { tokenId } } }`,
+			want:  queryCost + 2,
 		},
 	}
 	for _, tt := range tests {
@@ -160,4 +199,24 @@ func TestComplexityLimitOnMCP(t *testing.T) {
 		return
 	}
 	assert.Contains(t, string(out), "too complex")
+}
+
+func TestComplexityManyTopLevelFields(t *testing.T) {
+	const defaultLimit = 250_000
+	batch := func(n int) string {
+		var b strings.Builder
+		b.WriteString("{")
+		for i := range n {
+			fmt.Fprintf(&b, ` a%d: vehicles(first: 1, filterBy: {privileged: "0x0000000000000000000000000000000000000001"}) { totalCount nodes { tokenId } }`, i)
+		}
+		b.WriteString(" }")
+		return b.String()
+	}
+	// Many top-level connections with totalCount are many queries and COUNTs.
+	assert.Greater(t, complexityOf(t, batch(48), nil), defaultLimit)
+	assert.Greater(t, complexityOf(t, batch(19), nil), defaultLimit)
+
+	// A single full page with nested connections stays well under the limit.
+	full := `{ vehicles(first: 100) { totalCount nodes { tokenId owner sacds(first: 10) { nodes { grantee permissions } } } } }`
+	assert.Less(t, complexityOf(t, full, nil), defaultLimit)
 }

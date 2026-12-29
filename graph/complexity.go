@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"math"
+	"strings"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/DIMO-Network/identity-api/internal/repositories/base"
@@ -30,6 +31,15 @@ const complexityLogAbove = 2500
 // maxComplexity caps the computed cost so deep nesting cannot overflow.
 const maxComplexity = math.MaxInt32
 
+// queryCost is charged for each database query an operation is sure to make
+// beyond the rows it returns: one per top-level field, and one more for
+// totalCount on a top-level connection. At the default limit of 250,000 an
+// operation can make about two dozen such queries.
+const queryCost = 10_000
+
+// queryTypeName is the schema's root query type.
+const queryTypeName = "Query"
+
 // ComplexityLimit rejects operations whose cost exceeds Max. Max 0 only
 // measures: the cost is recorded and large operations are logged.
 //
@@ -38,6 +48,10 @@ const maxComplexity = math.MaxInt32
 // size requested, or by the maximum page size when none is given. Nested
 // connections therefore cost what they can fetch: vehicles(first: 100) with
 // sacds(first: 100) under it is 10,000 rows, not two fields.
+//
+// Each top-level field also runs a database query of its own, and totalCount
+// on a top-level connection runs a COUNT over the same filter. Each of those
+// queries adds queryCost, outside the page multiplier.
 type ComplexityLimit struct {
 	Max int
 }
@@ -148,7 +162,47 @@ func (w *costWalker) fragmentCost(s *ast.FragmentSpread, depth int) int {
 
 func (w *costWalker) fieldCost(f *ast.Field, depth int) int {
 	children := w.selectionCost(f.SelectionSet, depth+1)
-	return satAdd(1, satMul(children, pageSize(f, w.vars)))
+	cost := satAdd(1, satMul(children, pageSize(f, w.vars)))
+	if isRootField(f) {
+		cost = satAdd(cost, queryCost)
+		if selectsField(f.SelectionSet, "totalCount", map[string]bool{}) {
+			cost = satAdd(cost, queryCost)
+		}
+	}
+	return cost
+}
+
+// isRootField reports whether f is a field of the root query type, other
+// than an introspection field such as __typename or __schema.
+func isRootField(f *ast.Field) bool {
+	return f.ObjectDefinition != nil && f.ObjectDefinition.Name == queryTypeName && !strings.HasPrefix(f.Name, "__")
+}
+
+// selectsField reports whether set selects a field called name directly,
+// counting fields reached through inline fragments and fragment spreads.
+// seen keeps a fragment from being walked twice.
+func selectsField(set ast.SelectionSet, name string, seen map[string]bool) bool {
+	for _, sel := range set {
+		switch s := sel.(type) {
+		case *ast.Field:
+			if s.Name == name {
+				return true
+			}
+		case *ast.InlineFragment:
+			if selectsField(s.SelectionSet, name, seen) {
+				return true
+			}
+		case *ast.FragmentSpread:
+			if s.Definition == nil || seen[s.Name] {
+				continue
+			}
+			seen[s.Name] = true
+			if selectsField(s.Definition.SelectionSet, name, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pageSize is how many items a paginated field can return: its first or last
