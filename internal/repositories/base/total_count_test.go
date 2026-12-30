@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/vektah/gqlparser/v2"
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/validator/rules"
 )
 
 var totalCountSchema = gqlparser.MustLoadSchema(&ast.Source{Input: `
@@ -20,7 +21,7 @@ var totalCountSchema = gqlparser.MustLoadSchema(&ast.Source{Input: `
 // each top-level field would be called with, by response name.
 func resolverContexts(t *testing.T, query string, variables map[string]any) map[string]context.Context {
 	t.Helper()
-	doc, errs := gqlparser.LoadQuery(totalCountSchema, query)
+	doc, errs := gqlparser.LoadQueryWithRules(totalCountSchema, query, rules.NewDefaultRules())
 	require.Empty(t, errs)
 
 	opCtx := &graphql.OperationContext{Doc: doc, Operation: doc.Operations[0], Variables: variables}
