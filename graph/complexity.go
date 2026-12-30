@@ -71,8 +71,8 @@ const queryTypeName = "Query"
 // sacds(first: 100) under it is 10,000 rows, not two fields.
 //
 // Each top-level field also runs a database query of its own, and a
-// connection runs a COUNT over the same filter as well, whether or not
-// totalCount is selected. A top-level field adds queryCost per query. A
+// connection runs a COUNT over the same filter as well. Most connections do
+// so whether or not totalCount is selected, so the cost does not depend on it. A top-level field adds queryCost per query. A
 // nested connection runs its query and COUNT once per parent row, so it adds
 // nestedQueryCost per query inside its parent's page multiplier. Other nested
 // fields are served by batching loaders, except the few in perRowQueryFields,

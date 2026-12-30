@@ -146,17 +146,37 @@ func (r *Repository) GetVehicles(ctx context.Context, first *int, after *string,
 
 	countMods, pageMods := filterMods, filterMods
 	if filterBy != nil && filterBy.Privileged != nil {
-		now := time.Now()
-		countMods = append([]qm.QueryMod{accessibleTo(*filterBy.Privileged, now, nil)}, filterMods...)
+		addr, now := *filterBy.Privileged, time.Now()
 
-		// With no other filter, the page is contained in the union of each
-		// source's own first limit+1 ids, so no source needs to be read
-		// further than that.
-		var bound *idWindow
-		if len(filterMods) == 0 {
-			bound = &window
+		switch {
+		case len(filterMods) == 0:
+			// The page is contained in the union of each source's own first
+			// limit+1 ids, so no source needs to be read further than that.
+			countMods = []qm.QueryMod{accessibleTo(addr, now, nil)}
+			pageMods = []qm.QueryMod{accessibleTo(addr, now, &window)}
+		default:
+			// Another filter can discard any number of accessible vehicles, so
+			// the whole set is in play. Collecting it first is cheap for most
+			// addresses; for the largest it costs more than letting the other
+			// filter lead and checking access per row, which the join does.
+			large, err := r.accessExceeds(ctx, addr, now, maxUnionAccessRows)
+			if err != nil {
+				return nil, err
+			}
+			if large {
+				join := accessibleByJoin(addr, now)
+				// DISTINCT ON because the joins repeat a vehicle once per
+				// matching privilege. SQLBoiler's Count replaces the SELECT
+				// list, so the count needs its own DISTINCT.
+				countMods = slices.Concat([]qm.QueryMod{qm.Distinct(models.VehicleTableColumns.ID)}, join, filterMods)
+				pageMods = slices.Concat([]qm.QueryMod{
+					qm.Select("DISTINCT ON (" + models.VehicleTableColumns.ID + ") " + helpers.WithSchema(models.TableNames.Vehicles) + ".*"),
+				}, join, filterMods)
+			} else {
+				countMods = slices.Concat([]qm.QueryMod{accessibleTo(addr, now, nil)}, filterMods)
+				pageMods = countMods
+			}
 		}
-		pageMods = append([]qm.QueryMod{accessibleTo(*filterBy.Privileged, now, bound)}, filterMods...)
 	}
 
 	var totalCount int64
@@ -167,7 +187,7 @@ func (r *Repository) GetVehicles(ctx context.Context, first *int, after *string,
 		}
 	}
 
-	// Copy, so that appending below cannot write into filterMods.
+	// Copy, so that appending below cannot write into countMods or filterMods.
 	pageMods = slices.Clone(pageMods)
 
 	if window.below != nil {
@@ -281,7 +301,8 @@ func (w idWindow) direction() string {
 // Each of the three sources is read from its own index and the ids are
 // combined with UNION, which also removes the duplicates from a vehicle that
 // qualifies more than once. When page is not nil each source is cut down to
-// the ids that can appear on that page, read in id order.
+// the ids that can appear on that page, read in id order; that is only valid
+// when the query has no other filter.
 func accessibleTo(addr common.Address, now time.Time, page *idWindow) qm.QueryMod {
 	sources := []struct {
 		sel, table, idCol, cond string
@@ -336,6 +357,60 @@ func accessibleTo(addr common.Address, now time.Time, page *idWindow) qm.QueryMo
 	}
 
 	return qm.Where(models.VehicleTableColumns.ID+" IN ("+sb.String()+")", args...)
+}
+
+// maxUnionAccessRows is the most ownership, privilege and SACD rows an address
+// may have for accessibleTo to be combined with other filters. Above it
+// accessibleByJoin is used. It is a variable so that tests can exercise both.
+var maxUnionAccessRows = 1000
+
+// accessExceeds reports whether addr has more than limit ownership, privilege
+// and SACD rows in total. Each source stops counting at limit+1, so the cost
+// is bounded however much the address can access.
+func (r *Repository) accessExceeds(ctx context.Context, addr common.Address, now time.Time, limit int) (bool, error) {
+	capped := func(table, cond string) string {
+		return "(SELECT count(*) FROM (SELECT 1 FROM " + helpers.WithSchema(table) + " WHERE " + cond + " LIMIT $3) s)"
+	}
+	query := "SELECT " +
+		capped(models.TableNames.Vehicles, models.VehicleColumns.OwnerAddress+" = $1") + " + " +
+		capped(models.TableNames.Privileges, models.PrivilegeColumns.UserAddress+" = $1 AND "+models.PrivilegeColumns.ExpiresAt+" > $2") + " + " +
+		capped(models.TableNames.VehicleSacds, models.VehicleSacdColumns.Grantee+" = $1 AND "+models.VehicleSacdColumns.ExpiresAt+" > $2")
+
+	var rows int
+	if err := r.PDB.DBS().Reader.QueryRowContext(ctx, query, addr.Bytes(), now, limit+1).Scan(&rows); err != nil {
+		return false, fmt.Errorf("error sizing accessible vehicles: %w", err)
+	}
+	return rows > limit, nil
+}
+
+// accessibleByJoin expresses the same restriction as accessibleTo with outer
+// joins, so that a query can be led by its other filters, or by the id order,
+// and check access for each vehicle it reaches. A vehicle appears once per
+// matching privilege, so callers must select distinct vehicles.
+func accessibleByJoin(addr common.Address, now time.Time) []qm.QueryMod {
+	return []qm.QueryMod{
+		qm.LeftOuterJoin(
+			helpers.WithSchema(models.TableNames.Privileges) + " ON " + models.VehicleTableColumns.ID + " = " + models.PrivilegeTableColumns.TokenID,
+		),
+		qm.LeftOuterJoin(
+			helpers.WithSchema(models.TableNames.VehicleSacds) + " ON " + models.VehicleTableColumns.ID + " = " + models.VehicleSacdTableColumns.VehicleID,
+		),
+		qm.Expr(
+			models.VehicleWhere.OwnerAddress.EQ(addr.Bytes()),
+			qm.Or2(
+				qm.Expr(
+					models.PrivilegeWhere.UserAddress.EQ(addr.Bytes()),
+					models.PrivilegeWhere.ExpiresAt.GT(now),
+				),
+			),
+			qm.Or2(
+				qm.Expr(
+					models.VehicleSacdWhere.Grantee.EQ(addr.Bytes()),
+					models.VehicleSacdWhere.ExpiresAt.GT(now),
+				),
+			),
+		),
+	}
 }
 
 // queryModsFromFilters returns a slice of query mods from the given filters,
